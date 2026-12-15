@@ -141,7 +141,7 @@ export function computeClocks(input: ClockInput, profile: Profile, holidayList: 
   const intermediate = initialSent
     ? finish('intermediate', 'Art. 5(1)(b)', initialSent.plus({ hours: INTERMEDIATE_HOURS.value }), allowShiftEarly,
       holidays, intermediates[0]?.toISO() ?? undefined, now, [UPDATED_INTERMEDIATE_TEXT])
-    : notStarted('intermediate', 'Starts when the initial notification is marked as submitted.');
+    : notStarted('intermediate', 'Starts when the initial notification is marked as sent.');
 
   // ---- final report ----
   // READING: R-08 ("one month" = same day next month, clamped to the month's last day; e.g. 31 Jan -> 28 Feb).
@@ -154,7 +154,7 @@ export function computeClocks(input: ClockInput, profile: Profile, holidayList: 
         ? ['Counted from the latest updated intermediate report.']
         : ['Counted from the intermediate report. An updated intermediate report moves this date.']);
   } else {
-    final = notStarted('final', 'Starts when the intermediate report is marked as submitted.');
+    final = notStarted('final', 'Starts when the intermediate report is marked as sent.');
   }
 
   return { initial, intermediate, final, readings: [...readings] };
