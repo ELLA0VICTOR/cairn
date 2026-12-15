@@ -1,0 +1,49 @@
+modules:
+  jira:issuePanel:
+    - key: cairn-incident-panel
+      resource: incident-panel
+      resolver:
+        function: resolver
+      render: native
+      title: Cairn
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:projectPage:
+    - key: cairn-project-page
+      resource: project-page
+      resolver:
+        function: resolver
+      render: native
+      title: Cairn
+  jira:entityProperty:
+    - key: cairn-classification-index
+      entityType: issue
+      propertyKey: cairn
+      values:
+        - path: rootCause
+          type: string
+          searchAlias: cairnRootCause
+  scheduledTrigger:
+    - key: cairn-daily-check
+      function: daily-check
+      interval: day
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: daily-check
+      handler: index.dailyCheck
+resources:
+  - key: incident-panel
+    path: src/frontend/incident-panel.tsx
+  - key: project-page
+    path: src/frontend/project-page.tsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/63b5898d-25cf-4506-bd9f-dc137b505436
