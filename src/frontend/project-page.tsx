@@ -98,7 +98,6 @@ const App = () => {
 
   return (
     <Stack space="space.200">
-      <Heading size="large">Cairn</Heading>
       <Text>Hello from the Cairn project page. Phase 0 platform checks for this site follow.</Text>
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
       {!checks && !error && <Spinner label="Running checks" />}
