@@ -1,0 +1,70 @@
+// SPEC 12: the demo scenario must always produce the story the video and judge guide tell.
+import { describe, expect, it } from 'vitest';
+import { DEMO_GROUP_A_AWARE_AT, DEMO_INCIDENTS, DEMO_ROOT_A, DEMO_ROOT_B } from '../../demo/scenario';
+import { computeClocks } from '../clocks';
+import { classifyIncident } from '../incident';
+import { assessRecurringGroup, findRecurringGroups, type Member } from '../recurring';
+import { inBerlin, profile } from './helpers';
+
+const NOW = '2026-12-16T09:00:00Z';
+const members = (group: string): Member[] =>
+  DEMO_INCIDENTS.filter((d) => d.group === group).map((d) => ({ key: d.id, classification: d.classification }));
+
+describe('SPEC 12 demo scenario', () => {
+  it('SPEC 12: 7 demo incidents (plus 2 Problems = the "about 9 work items" of the judge guide)', () => {
+    expect(DEMO_INCIDENTS).toHaveLength(7);
+  });
+
+  it('Group A, Art. 8(1): each TLS incident alone meets no threshold and is not major; nothing is unknown', () => {
+    for (const m of members('A')) {
+      const v = classifyIncident(m.classification, NOW);
+      expect(v.verdict, m.key).toBe('not_major');
+      expect(v.criticalServices, m.key).toBe('met'); // Art 6(a)
+      expect(v.thresholds.every((t) => t.result === 'not_met'), m.key).toBe(true);
+    }
+  });
+
+  it('Group A, Art. 8(2): together the three TLS incidents are one major incident (30 h, EUR 121 000)', () => {
+    const r = assessRecurringGroup(DEMO_ROOT_A, members('A'), profile(), NOW);
+    expect(r.status).toBe('meets_8_2');
+    expect(r.window.members).toEqual(['A1', 'A2', 'A3']);
+    expect(r.collective?.otherMet).toEqual(['9(3)', '9(6)']);
+    const t93 = r.collective!.thresholds.find((t) => t.id === '9(3)')!;
+    expect(t93.conditions.find((c) => c.id === '9(3)(a)')!.detail).toContain('30 h 00 m');
+    expect(t93.conditions.find((c) => c.id === '9(3)(b)')!.detail).toContain('4 h 35 m');
+    const t96 = r.collective!.thresholds.find((t) => t.id === '9(6)')!;
+    expect(t96.conditions[0].detail).toContain('121 000');
+  });
+
+  it('Group B, Art. 8(2)(c): together only duration crosses, so the group is not major ("not yet")', () => {
+    const r = assessRecurringGroup(DEMO_ROOT_B, members('B'), profile(), NOW);
+    expect(r.status).toBe('not_major');
+    expect(r.collective?.otherMet).toEqual(['9(3)']);
+  });
+
+  it('Incident C, Art. 8(1)(a): critical services + 9(5)(b) -> major on its own', () => {
+    const v = classifyIncident(members('C')[0].classification, NOW);
+    expect(v.verdict).toBe('major');
+    expect(v.otherMet).toEqual([]);
+  });
+
+  it('Incident D, Art. 8(2)(a): if linked to Group A it falls outside the 6-month window and is reported as dropped', () => {
+    const d = { ...members('D')[0], classification: { ...members('D')[0].classification, rootCause: DEMO_ROOT_A } };
+    const r = assessRecurringGroup(DEMO_ROOT_A, [...members('A'), d], profile(), NOW);
+    expect(r.dropped.map((x) => x.key)).toEqual(['D']);
+    expect(r.window.members).toEqual(['A1', 'A2', 'A3']);
+    expect(r.status).toBe('meets_8_2');
+  });
+
+  it('SPEC 12: over all demo incidents, exactly Groups A and B are found (C and D have no root cause)', () => {
+    const all = DEMO_INCIDENTS.map((d) => ({ key: d.id, classification: d.classification }));
+    const groups = findRecurringGroups(all, profile(), NOW);
+    expect(groups.map((g) => [g.rootCause, g.status])).toEqual([[DEMO_ROOT_A, 'meets_8_2'], [DEMO_ROOT_B, 'not_major']]);
+  });
+
+  it('SPEC 13 step 6, Art. 5(2): confirming Group A on Wed 16 Dec 10:00 UTC -> initial notification due 4 hours later', () => {
+    const c = computeClocks({ awareAt: DEMO_GROUP_A_AWARE_AT, classifiedAt: '2026-12-16T10:00:00Z' }, profile(), [], NOW);
+    expect(c.initial.basis).toBe('Art. 5(2)');
+    expect(inBerlin(c.initial.due)).toBe('2026-12-16 15:00 Wed');
+  });
+});
