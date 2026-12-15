@@ -64,7 +64,7 @@ Theme fit ("Build with context"): Cairn uses the context already in Jira: linked
 - Scopes (minimum): `read:jira-work`, `write:jira-work`, `storage:app`. Add `read:jira-user` only if display names are needed and not returned already. No egress to outside hosts: Cairn makes no external calls at all. That keeps the security review simple and the "Runs on Atlassian" story clean.
 - Data placement:
   - Per incident: issue property `cairn` (JSON, Section 6.2). The data travels with the work item and is visible to JQL through the entity property index.
-  - App-wide: KVS keys `profile`, `holidays`, `groups/{groupId}`, `assessments/{yyyy-mm}`, `demo/created` (list of demo issue keys), `audit/{id}`.
+  - App-wide: KVS keys `profile`, `holidays`, `groups:{groupId}`, `assessments:{yyyy-mm}`, `demo:created` (list of demo issue keys), `audit:{id}`. Forge KVS keys may contain only letters, digits, spaces and `: . _ - #` (no `/`); confirmed in Phase 0.
 
 ## 6. Data model
 
@@ -104,7 +104,7 @@ classifiedBy?: accountId   classifiedAt?: ISO   verdict?: "major" | "not_major" 
 ```
 Pre-fill: `occurredAt` and `awareAt` default to the issue `created`; `resolvedAt` to `resolutiondate`. Affected service from the JSM "Affected services" field if present **[VERIFY field id]**, otherwise components. Every pre-filled value is editable and marked "from Jira".
 
-### 6.3 Group (KVS `groups/{rootCause}`)
+### 6.3 Group (KVS `groups:{rootCause}`)
 ```
 rootCause: string (Problem key)   members: issueKey[]   lastScoredAt: ISO
 collective: Verdict               // engine output, Section 7.3
@@ -234,7 +234,7 @@ Fields from 6.1 with one line of help each, citing the article that makes the fi
 - **Group B, "Statement export timeouts"**: 2 incidents, same root cause; together only duration crosses, so the group is not major. Shows the honest "not yet" case.
 - **Incident C, "Unauthorised admin login on reporting server"**: critical + 9(5)(b), so major on its own, with clocks running. Shows Cairn also handles the single-incident case.
 - **Incident D**: a TLS failure from 20 Apr 2026 with the same wording as Group A, shown as a likely repeat but outside the 6-month window.
-"Remove demo data" deletes exactly the keys in KVS `demo/created`, and nothing else.
+"Remove demo data" deletes exactly the keys in KVS `demo:created`, and nothing else.
 
 ## 13. Judge install guide (goes in README and the Devpost text)
 
