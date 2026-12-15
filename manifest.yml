@@ -26,10 +26,6 @@ modules:
     - key: cairn-daily-check
       function: daily-check
       interval: day
-    # PHASE 0 ONLY: proves triggers fire within minutes. Remove before Phase 1.
-    - key: cairn-phase0-heartbeat
-      function: daily-check
-      interval: fiveMinute
   function:
     - key: resolver
       handler: index.handler
