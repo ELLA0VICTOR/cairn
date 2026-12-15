@@ -62,6 +62,36 @@ describe('SPEC 12 demo scenario', () => {
     expect(groups.map((g) => [g.rootCause, g.status])).toEqual([[DEMO_ROOT_A, 'meets_8_2'], [DEMO_ROOT_B, 'not_major']]);
   });
 
+  // Judges test after 22 Dec 2026. The demo must tell the same story whatever today's date is.
+  describe('judging dates: the same verdicts, groups and Art. 5(2) clock on any later date', () => {
+    const summary = (now: string) => {
+      const all = DEMO_INCIDENTS.map((d) => ({ key: d.id, classification: d.classification }));
+      return {
+        verdicts: Object.fromEntries(all.map((m) => {
+          const v = classifyIncident(m.classification, now);
+          return [m.key, { verdict: v.verdict, otherMet: v.otherMet, estimate: v.estimate }];
+        })),
+        groups: findRecurringGroups(all, profile(), now).map((g) => ({
+          rootCause: g.rootCause, status: g.status, window: g.window.members, dropped: g.dropped.map((d) => d.key),
+          otherMet: g.collective?.otherMet,
+        })),
+      };
+    };
+    const baseline = summary(NOW);
+    // Fri 15 Jan 2027 (the user's check date), Wed 31 Mar 2027 (after the switch to summer time), Tue 29 Jun 2027.
+    for (const later of ['2027-01-15T10:00:00Z', '2027-03-31T10:00:00Z', '2027-06-29T10:00:00Z']) {
+      it(`now = ${later}: same verdicts and groups as on 16 Dec 2026`, () => {
+        expect(summary(later)).toEqual(baseline);
+      });
+      it(`now = ${later}: a judge confirming Group A right away gets Art. 5(2), due 4 hours after confirming`, () => {
+        const c = computeClocks({ awareAt: DEMO_GROUP_A_AWARE_AT, classifiedAt: later }, profile(), [], later);
+        expect(c.initial.basis).toBe('Art. 5(2)');
+        expect(new Date(c.initial.due!).getTime() - new Date(later).getTime()).toBe(4 * 3_600_000);
+        expect(c.initial.status).toBe('pending');
+      });
+    }
+  });
+
   it('SPEC 13 step 6, Art. 5(2): confirming Group A on Wed 16 Dec 10:00 UTC -> initial notification due 4 hours later', () => {
     const c = computeClocks({ awareAt: DEMO_GROUP_A_AWARE_AT, classifiedAt: '2026-12-16T10:00:00Z' }, profile(), [], NOW);
     expect(c.initial.basis).toBe('Art. 5(2)');
