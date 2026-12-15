@@ -143,7 +143,7 @@ const App = () => {
 
           <Heading size="small">Scheduled trigger (interval: day)</Heading>
           <Text>
-            {checks.heartbeat
+            {checks.heartbeat?.lastRunAt
               ? `Last run ${checks.heartbeat.lastRunAt} (UTC), ${checks.heartbeat.runCount} run(s) so far.`
               : 'No run recorded yet. The first run comes about 5 minutes after deploy, then daily.'}
           </Text>
