@@ -111,6 +111,16 @@ const App = () => {
     });
     // 2. Read the cairn property back from each of them.
     for (const hit of baseline.hits.slice(0, 5)) {
+      const list = await requestJira(`/rest/api/3/issue/${hit.key}/properties`, {
+        headers: { Accept: 'application/json' },
+      });
+      out.push({
+        jql: `GET ${hit.key} all property keys`,
+        ok: list.ok,
+        detail: list.ok
+          ? JSON.stringify(((await list.json()).keys ?? []).map((k: { key: string }) => k.key))
+          : `HTTP ${list.status}`,
+      });
       const res = await requestJira(`/rest/api/3/issue/${hit.key}/properties/cairn`, {
         headers: { Accept: 'application/json' },
       });

@@ -31,8 +31,16 @@ const App = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ version: 0, rootCause: TEST_ROOT_CAUSE }),
     });
-    if (res.ok) setStatus(`Wrote cairn.rootCause = "${TEST_ROOT_CAUSE}" on ${issueKey}.`);
-    else setError(`Write failed: HTTP ${res.status} ${await res.text()}`);
+    if (!res.ok) {
+      setError(`Write failed: HTTP ${res.status} ${await res.text()}`);
+      return;
+    }
+    // Read it straight back to prove it was stored under this key.
+    const back = await requestJira(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/properties/cairn`, {
+      headers: { Accept: 'application/json' },
+    });
+    const backText = back.ok ? JSON.stringify((await back.json()).value) : `HTTP ${back.status}`;
+    setStatus(`PUT returned HTTP ${res.status}. Read back: ${backText}`);
   };
 
   const removeTestProperty = async () => {
