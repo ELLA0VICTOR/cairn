@@ -64,7 +64,7 @@ Theme fit ("Build with context"): Cairn uses the context already in Jira: linked
 - Scopes (minimum): `read:jira-work`, `write:jira-work`, `storage:app`. Add `read:jira-user` only if display names are needed and not returned already. No egress to outside hosts: Cairn makes no external calls at all. That keeps the security review simple and the "Runs on Atlassian" story clean.
 - Data placement:
   - Per incident: issue property `cairn` (JSON, Section 6.2). The data travels with the work item and is visible to JQL through the entity property index.
-  - App-wide: KVS keys `profile`, `holidays`, `groups:{groupId}`, `assessments:{yyyy-mm}`, `demo:created` (list of demo issue keys), `audit:{id}`. Forge KVS keys may contain only letters, digits, spaces and `: . _ - #` (no `/`); confirmed in Phase 0.
+  - App-wide: KVS keys `profile`, `holidays`, `settings:{projectId}` (incident work types chosen for a space; added in Phase 2), `groups:{groupId}`, `assessments:{yyyy-mm}`, `demo:created` (list of demo issue keys), `audit:{id}`. Forge KVS keys may contain only letters, digits, spaces and `: . _ - #` (no `/`); confirmed in Phase 0.
 
 ## 6. Data model
 
@@ -101,7 +101,12 @@ estimated: string[]           // names of fields that are estimates (Art 1(5), 3
 rootCause?: string            // key of the linked Problem, e.g. "RCR-12"; the grouping key
 nis2?: { directLossEUR?: number, tradeSecrets: boolean, death: boolean, health: boolean }
 classifiedBy?: accountId   classifiedAt?: ISO   verdict?: "major" | "not_major" | "insufficient"
+// Added in Phase 2:
+initialSubmittedAt?: ISO   intermediateSubmittedAt?: ISO[]   finalSubmittedAt?: ISO   // single-incident clocks ("Mark as sent")
+fromJira?: string[]           // fields pre-filled from Jira and not changed by a person since
+updatedAt?: ISO   updatedBy?: accountId
 ```
+Incident work types (Phase 2): an admin picks them per space in Settings. Default: any work type whose name contains "incident", except names containing "post-incident" (the Forge demo site has "[System] Post-incident review"). Jira's "[System] " name prefix is ignored when looking up the Problem work type.
 Pre-fill: `occurredAt` and `awareAt` default to the issue `created`; `resolvedAt` to `resolutiondate`. Affected service from the JSM "Affected services" field if present **[VERIFY field id]**, otherwise components. Every pre-filled value is editable and marked "from Jira".
 
 ### 6.3 Group (KVS `groups:{rootCause}`)
