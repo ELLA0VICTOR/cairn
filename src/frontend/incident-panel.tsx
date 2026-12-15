@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, ButtonGroup, Checkbox, DatePicker, ErrorMessage, Heading, HelperMessage, Inline, Label, LoadingButton,
+  Box, Button, ButtonGroup, Checkbox, List, ListItem, DatePicker, ErrorMessage, Heading, HelperMessage, Inline, Label, LoadingButton,
   Lozenge, RadioGroup, SectionMessage, Select, Spinner, Stack, Text, Textfield, TimePicker, User,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -143,7 +143,8 @@ const IncidentForm = (p: FieldProps & { view: PanelView; onSave: () => void; onC
       <Section title="Critical services" article="Art. 6">
         <AnswerInput {...f} field="criticalA" label="(a) Affects ICT services or systems that support critical or important functions?" />
         <AnswerInput {...f} field="criticalB" label="(b) Affects financial services that need authorisation or registration, or are supervised?" />
-        <AnswerInput {...f} field="criticalC" label="(c) Is a successful, malicious and unauthorised access to your systems?" />
+        <AnswerInput {...f} field="criticalC" label="(c) Is a successful, malicious and unauthorised access to your systems?"
+          help="This decides whether critical services are affected. The data-loss question in the Data section (Art. 9(5)(b)) is separate: answer it there too." />
       </Section>
 
       <Section title="Clients, counterparts and transactions" article="Art. 9(1)">
@@ -188,7 +189,8 @@ const IncidentForm = (p: FieldProps & { view: PanelView; onSave: () => void; onC
       <Section title="Data" article="Art. 9(5)">
         <AnswerInput {...f} field="dataLossCIA" label={INPUT_LABELS['dataLoss.adverseCIAImpact']}
           help="An impact on the availability, authenticity, integrity or confidentiality of data (Art. 5)." />
-        <AnswerInput {...f} field="maliciousAccess" label={INPUT_LABELS['dataLoss.maliciousAccess']} />
+        <AnswerInput {...f} field="maliciousAccess" label={INPUT_LABELS['dataLoss.maliciousAccess']}
+          help="A materiality threshold, separate from the Art. 6(c) question above. Not covered by (a). With critical services affected, this alone makes the incident major (Art. 8(1)(a))." />
       </Section>
 
       <Section title="Costs and losses in EUR" article="Art. 7, Art. 9(6)">
@@ -227,7 +229,7 @@ const ThresholdRow = ({ t }: { t: ThresholdView }) => (
       <Text size="small">{t.article}</Text>
       {t.estimate && <Lozenge appearance="default">estimate</Lozenge>}
     </Inline>
-    {t.details.map((d, i) => <Text key={i} size="small">{d}</Text>)}
+    {t.result !== 'unknown' && t.details.map((d, i) => <Text key={i} size="small">{d}</Text>)}
     {t.missing.length > 0 && <Text size="small">Needs: {t.missing.join('; ')}</Text>}
   </Stack>
 );
@@ -371,7 +373,12 @@ const App = () => {
           </Inline>
           <Text>{v.reason}</Text>
           {v.estimate && <Text size="small">Some figures are estimates, so this may change.</Text>}
-          {v.missing.length > 0 && <Text>To decide, Cairn needs: {v.missing.join('; ')}.</Text>}
+          {v.missing.length > 0 && (
+            <Stack space="space.050">
+              <Text>To decide, Cairn needs:</Text>
+              <List type="unordered">{v.missing.map((m) => <ListItem key={m}>{m}</ListItem>)}</List>
+            </Stack>
+          )}
           {view.service.names.length > 0 && (
             <Text size="small">Affected service: {view.service.names.join(', ')} (from Jira)</Text>
           )}

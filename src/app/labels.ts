@@ -25,8 +25,8 @@ export const INPUT_LABELS: Record<string, string> = {
   'reputational.regulatory': 'Unable, or likely unable, to meet regulatory requirements?',
   'reputational.clientLoss': 'Will or is likely to lose clients or counterparts, with material impact?',
   memberStatesImpacted: 'Member States with an impact',
-  'dataLoss.adverseCIAImpact': 'Data impact that harms business objectives or regulatory compliance?',
-  'dataLoss.maliciousAccess': 'Successful, malicious and unauthorised access that may lead to data losses?',
+  'dataLoss.adverseCIAImpact': 'Art. 9(5)(a): data impact that harms business objectives or regulatory compliance?',
+  'dataLoss.maliciousAccess': 'Art. 9(5)(b): successful, malicious and unauthorised access that may result in data losses?',
   economic: 'Costs and losses (Art. 7)',
 };
 

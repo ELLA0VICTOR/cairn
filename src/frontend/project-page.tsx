@@ -201,7 +201,6 @@ const App = () => {
   return (
     <Stack space="space.400">
       <Stack space="space.100">
-        <Heading size="large">Cairn</Heading>
         <Text>DORA major and recurring incident checks for {data.projectName}. Groups of linked incidents and the
           monthly assessment log arrive on this page next.</Text>
       </Stack>
