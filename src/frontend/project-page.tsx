@@ -37,15 +37,27 @@ const getJson = async <T,>(path: string): Promise<T> => {
   return (await res.json()) as T;
 };
 
-const runJql = async (jql: string): Promise<JqlResult> => {
-  const res = await requestJira(
-    `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&maxResults=20&fields=summary`,
-    { headers: { Accept: 'application/json' } }
-  );
+interface SearchHit { id: string; key: string }
+
+// POST /rest/api/3/search/jql. reconcileIssues asks Jira to include recent writes
+// to those issue ids (the endpoint is otherwise eventually consistent).
+const search = async (jql: string, reconcileIssues: number[] = []) => {
+  const res = await requestJira('/rest/api/3/search/jql', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jql, maxResults: 20, fields: ['summary'], reconcileIssues }),
+  });
   const body = await res.text();
-  if (!res.ok) return { jql, ok: false, detail: `HTTP ${res.status}: ${body}` };
-  const keys = ((JSON.parse(body).issues ?? []) as { key: string }[]).map((i) => i.key);
-  return { jql, ok: true, detail: keys.length ? `matched ${keys.join(', ')}` : 'valid JQL, 0 matches' };
+  if (!res.ok) return { ok: false as const, error: `HTTP ${res.status}: ${body}` };
+  return { ok: true as const, hits: (JSON.parse(body).issues ?? []) as SearchHit[] };
+};
+
+const runJql = async (jql: string, reconcileIssues: number[] = []): Promise<JqlResult> => {
+  const label = reconcileIssues.length ? `${jql}  [reconcile ${reconcileIssues.length}]` : jql;
+  const r = await search(jql, reconcileIssues);
+  if (!r.ok) return { jql: label, ok: false, detail: r.error };
+  const keys = r.hits.map((i) => i.key);
+  return { jql: label, ok: true, detail: keys.length ? `matched ${keys.join(', ')}` : 'valid JQL, 0 matches' };
 };
 
 const App = () => {
@@ -84,13 +96,40 @@ const App = () => {
 
   const checkJql = async () => {
     setJql(null);
-    setJql(
-      await Promise.all([
-        runJql(`cairnRootCause = "${TEST_ROOT_CAUSE}"`),
-        runJql(`issue.property[cairn].rootCause = "${TEST_ROOT_CAUSE}"`),
-        runJql(`issue.property['cairn'].rootCause = "${TEST_ROOT_CAUSE}"`),
-      ])
-    );
+    const out: JqlResult[] = [];
+    // 1. Baseline: can search see this space's newest work items at all?
+    const baselineJql = `project = "${projectKey}" ORDER BY created DESC`;
+    const baseline = await search(baselineJql);
+    if (!baseline.ok) {
+      setJql([{ jql: baselineJql, ok: false, detail: baseline.error }]);
+      return;
+    }
+    out.push({
+      jql: baselineJql,
+      ok: true,
+      detail: baseline.hits.length ? `found ${baseline.hits.map((h) => h.key).join(', ')}` : '0 work items',
+    });
+    // 2. Read the cairn property back from each of them.
+    for (const hit of baseline.hits.slice(0, 5)) {
+      const res = await requestJira(`/rest/api/3/issue/${hit.key}/properties/cairn`, {
+        headers: { Accept: 'application/json' },
+      });
+      out.push({
+        jql: `GET ${hit.key} property cairn`,
+        ok: res.ok,
+        detail: res.ok ? JSON.stringify((await res.json()).value) : `HTTP ${res.status}`,
+      });
+    }
+    // 3. Property queries, plain and with reconcileIssues for the newest ids.
+    const ids = baseline.hits.slice(0, 5).map((h) => Number(h.id));
+    const queries = [
+      `cairnRootCause = "${TEST_ROOT_CAUSE}"`,
+      `issue.property[cairn].rootCause = "${TEST_ROOT_CAUSE}"`,
+      `issue.property[cairn].rootCause IS NOT EMPTY`,
+    ];
+    for (const q of queries) out.push(await runJql(q));
+    for (const q of queries) out.push(await runJql(q, ids));
+    setJql(out);
   };
 
   const problemType = checks?.issueTypes.find((t) => /^problem$/i.test(t.name));
