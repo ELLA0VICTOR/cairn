@@ -165,3 +165,33 @@ describe('Art. 5(3) warning and clock status', () => {
     expect(c.initial.status).toBe('submitted');
   });
 });
+
+// Phase 2 review check (a): which reports the weekend and holiday move covers.
+// 2025/301 Art. 5(4): "Where the time limit for the submission of an initial notification, intermediate report,
+// or a final report falls on a weekend day or a bank holiday ... the financial entity may submit the initial
+// notification, intermediate or final reports by noon of the next working day."
+// So the initial notification is covered too, except for the entities in Art. 5(5) and 5(6).
+describe('Art. 5(4)-(6): classification on a Saturday', () => {
+  const sat = { awareAt: berlin('2026-12-12 08:00'), classifiedAt: berlin('2026-12-12 10:00') };
+
+  it('Art. 5(4): payment institution classified Sat 10:00 -> initial due Sat 14:00 moves to Mon 12:00', () => {
+    const c = computeClocks(sat, profile(), noHolidays, NOW);
+    expect(c.initial.basis).toBe('Art. 5(1)(a)');
+    expect(inBerlin(c.initial.rawDue)).toBe('2026-12-12 14:00 Sat');
+    expect(inBerlin(c.initial.due)).toBe('2026-12-14 12:00 Mon');
+    expect(c.initial.shifted).toBe(true);
+  });
+
+  it('Art. 5(5): credit institution classified Sat 10:00 -> the 4-hour initial clock does not move (Sat 14:00)', () => {
+    const c = computeClocks(sat, profile({ entityType: 'credit_institution' }), noHolidays, NOW);
+    expect(inBerlin(c.initial.due)).toBe('2026-12-12 14:00 Sat');
+    expect(c.initial.due).toBe(c.initial.rawDue);
+    expect(c.initial.shifted).toBe(false);
+  });
+
+  it('Art. 5(6): authority decision flag -> the 4-hour initial clock does not move (Sat 14:00)', () => {
+    const c = computeClocks(sat, profile({ authorityDisappliedWeekendRule: true }), noHolidays, NOW);
+    expect(inBerlin(c.initial.due)).toBe('2026-12-12 14:00 Sat');
+    expect(c.initial.shifted).toBe(false);
+  });
+});

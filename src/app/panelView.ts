@@ -5,7 +5,7 @@ import {
   classifyIncident, computeClocks, recurringRuleApplies,
   type Clock, type Profile, type ThresholdResult, type Verdict, type VerdictKind,
 } from '../rules';
-import { toFormValues, type FormValues } from './form';
+import { isoToLocal, toFormValues, type FormValues, type LocalDateTime } from './form';
 import { inputLabel } from './labels';
 import type { StoredClassification } from './model';
 import { draftClassification, type IssueFieldsForPrefill, type ServiceInfo } from './prefill';
@@ -22,6 +22,8 @@ export interface ClockView {
   rawDueLabel?: string;
   shifted: boolean;
   submittedLabel?: string;
+  /** When "Mark as sent" was pressed, if that differs from the entered sent time. */
+  markedLabel?: string;
   submittedCount?: number;
   notes: string[];
   canMark: boolean;
@@ -53,6 +55,12 @@ export interface ConfirmationView {
   verdict: VerdictKind;
   by: string;
   atLabel: string;
+  /** Cairn's verdict when the person confirmed. */
+  cairnVerdict: VerdictKind;
+  /** The person confirmed a different verdict from Cairn's, with this reason. */
+  against: boolean;
+  reason?: string;
+  /** Cairn's verdict now is the same as when the person confirmed. */
   matchesCurrent: boolean;
 }
 
@@ -71,7 +79,15 @@ export interface PanelView {
   fromJira: string[];
   verdict?: VerdictView;
   confirmation?: ConfirmationView;
+  /** Confirm Cairn's verdict. */
   canConfirm: boolean;
+  /** Confirm the other verdict, with a written reason. */
+  canOverride: boolean;
+  overrideTo?: 'major' | 'not_major';
+  /** Now in the entity's zone: the default for "Mark as sent". */
+  nowLocal: LocalDateTime;
+  /** Earliest allowed sent time (the classification), for help text. */
+  classifiedLabel?: string;
   clocks?: ClockView[];
   readings: ReadingNote[];
 }
@@ -149,6 +165,9 @@ function clockViews(stored: StoredClassification, profile: Profile, holidays: st
   );
   const zone = profile.timeZone;
   const intermediates = stored.intermediateSubmittedAt ?? [];
+  const marks = stored.intermediateMarkedAt ?? [];
+  const markedLabel = (sent: string | undefined, marked: string | undefined) =>
+    sent && marked && Math.abs(Date.parse(marked) - Date.parse(sent)) >= 60_000 ? formatInZone(marked, zone) : undefined;
   const views: ClockView[] = [c.initial, c.intermediate, c.final].map((clock) => {
     const base: ClockView = {
       kind: clock.kind,
@@ -163,6 +182,11 @@ function clockViews(stored: StoredClassification, profile: Profile, holidays: st
       canMark: false,
       canUndo: false,
     };
+    if (clock.kind === 'initial') base.markedLabel = markedLabel(stored.initialSubmittedAt, stored.initialMarkedAt);
+    else if (clock.kind === 'intermediate') {
+      const last = intermediates.length - 1;
+      base.markedLabel = markedLabel(intermediates[last], marks[last]);
+    } else base.markedLabel = markedLabel(stored.finalSubmittedAt, stored.finalMarkedAt);
     if (!canEdit) return base;
     if (clock.kind === 'initial') {
       base.canMark = !stored.initialSubmittedAt;
@@ -197,8 +221,9 @@ export function buildPanelView(i: PanelInputs): PanelView {
   };
   const draft = draftClassification(i.stored, i.fields);
   const form = toFormValues(draft, zone);
+  const nowLocal = isoToLocal(i.now, zone);
   if (i.mode !== 'ready') {
-    return { ...base, hasStored: false, form, fromJira: [], canConfirm: false, readings: [] };
+    return { ...base, hasStored: false, form, fromJira: [], canConfirm: false, canOverride: false, nowLocal, readings: [] };
   }
 
   const readings = new Set<string>(['R-11', 'R-14']);
@@ -206,20 +231,32 @@ export function buildPanelView(i: PanelInputs): PanelView {
   let confirmation: ConfirmationView | undefined;
   let clocks: ClockView[] | undefined;
   let canConfirm = false;
+  let canOverride = false;
+  let overrideTo: PanelView['overrideTo'];
 
   if (i.stored) {
     const v = classifyIncident(i.stored, i.now);
     v.readings.forEach((r) => readings.add(r));
     verdict = verdictView(v);
     if (i.stored.verdict && i.stored.classifiedAt) {
+      // Records confirmed before overrides existed have no cairnVerdict: they agreed with Cairn.
+      const cairnVerdict = i.stored.cairnVerdict ?? i.stored.verdict;
       confirmation = {
         verdict: i.stored.verdict,
         by: i.stored.classifiedBy ?? '',
         atLabel: formatInZone(i.stored.classifiedAt, zone) ?? i.stored.classifiedAt,
-        matchesCurrent: i.stored.verdict === v.verdict,
+        cairnVerdict,
+        against: i.stored.verdict !== cairnVerdict,
+        reason: i.stored.overrideReason,
+        matchesCurrent: cairnVerdict === v.verdict,
       };
     }
-    canConfirm = i.canEdit && v.verdict !== 'insufficient' && (!confirmation || !confirmation.matchesCurrent);
+    if (i.canEdit && v.verdict !== 'insufficient') {
+      const settled = (chosen: VerdictKind) => !!confirmation && confirmation.matchesCurrent && confirmation.verdict === chosen;
+      overrideTo = v.verdict === 'major' ? 'not_major' : 'major';
+      canConfirm = !settled(v.verdict);
+      canOverride = !settled(overrideTo);
+    }
     if (i.stored.verdict === 'major' && i.stored.classifiedAt) {
       const c = clockViews(i.stored, i.profile, i.holidays, i.now, i.canEdit);
       clocks = c.views;
@@ -235,6 +272,10 @@ export function buildPanelView(i: PanelInputs): PanelView {
     verdict,
     confirmation,
     canConfirm,
+    canOverride,
+    overrideTo: canOverride ? overrideTo : undefined,
+    nowLocal,
+    classifiedLabel: confirmation?.atLabel,
     clocks,
     readings: readingNotes(readings),
   };

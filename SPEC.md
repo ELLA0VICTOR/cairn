@@ -104,6 +104,10 @@ classifiedBy?: accountId   classifiedAt?: ISO   verdict?: "major" | "not_major" 
 // Added in Phase 2:
 initialSubmittedAt?: ISO   intermediateSubmittedAt?: ISO[]   finalSubmittedAt?: ISO   // single-incident clocks ("Mark as sent")
 fromJira?: string[]           // fields pre-filled from Jira and not changed by a person since
+// Added after the Phase 2 review:
+cairnVerdict?: 'major'|'not_major'|'insufficient'  // Cairn's verdict when a person confirmed; differs from `verdict` on an override
+overrideReason?: string       // required when the confirmed verdict differs from Cairn's; shown as "Confirmed by [name] against Cairn's reading: [reason]"
+initialMarkedAt?: ISO   intermediateMarkedAt?: ISO[]   finalMarkedAt?: ISO   // when "Mark as sent" was pressed; *SubmittedAt is the entered sent time (default now, never future, never before classification) and the clocks run from it
 updatedAt?: ISO   updatedBy?: accountId
 ```
 Incident work types (Phase 2): an admin picks them per space in Settings. Default: any work type whose name contains "incident", except names containing "post-incident" (the Forge demo site has "[System] Post-incident review"). Jira's "[System] " name prefix is ignored when looking up the Problem work type.
@@ -261,7 +265,7 @@ Target: a judge sees the main idea in under 5 minutes with no setup beyond step 
 | 1 | Thu 17 Dec | Rules engine + all fixtures in 7.6 (DORA first). docs/INTERPRETATIONS.md. | Vitest output, all green; the threshold file with citations |
 | 2 | Fri 18 Dec | Incident panel: form, pre-fill, verdict, single-incident clocks, permission and empty states. | Screenshots of each state; deploy log |
 | 3 | Sat 19 Dec | Repeat candidates, one-click Problem + links, groups, project page, scheduled check, monthly log, demo loader/remover. | The demo scenario run end to end on the clean site |
-| 4 | Sun 20 Dec | Group clocks with 5(2), 5(4), 5(5), 5(6) and holidays. Rovo agent. NIS2 pack if time. Polish and design pass. | Clean-room install from the link + the Section 13 steps, timed |
+| 4 | Sun 20 Dec | Group clocks with 5(2), 5(4), 5(5), 5(6) and holidays. Rovo agent. NIS2 pack if time. Polish and design pass. Before judging: clear the test data on ITO-9630 (demo site) and IS-1 (clean site). | Clean-room install from the link + the Section 13 steps, timed |
 | 5 | Mon 21 Dec | README, judge guide, Devpost text, video script. Victor records. | Video draft under 5 min |
 | - | Tue 22 Dec | Final clean install check; submit by 18:00 WAT. | Submitted |
 

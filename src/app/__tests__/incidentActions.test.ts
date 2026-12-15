@@ -77,3 +77,97 @@ describe('Mark as submitted (Cairn records what a person says they sent)', () =>
     if (r.ok) expect(r.value.verdict).toBeUndefined();
   });
 });
+
+describe('Override: a person confirms the other verdict, with a written reason', () => {
+  it('confirms "major" when Cairn says "not major", and records Cairn\'s verdict and the reason', () => {
+    const r = confirmVerdict(incidentA1, classifyIncident(incidentA1, NOW), 'not_major', 'acc-1', NOW,
+      { verdict: 'major', reason: '  Same root cause as last week; the supervisor asked us to report.  ' });
+    expect(r).toMatchObject({
+      ok: true, changed: true,
+      value: { verdict: 'major', cairnVerdict: 'not_major', classifiedBy: 'acc-1', classifiedAt: NOW,
+        overrideReason: 'Same root cause as last week; the supervisor asked us to report.' },
+    });
+  });
+  it('confirms "not major" when Cairn says "major"', () => {
+    const r = confirmVerdict(incidentC, classifyIncident(incidentC, NOW), 'major', 'acc-1', NOW,
+      { verdict: 'not_major', reason: 'Test environment only.' });
+    expect(r).toMatchObject({ ok: true, value: { verdict: 'not_major', cairnVerdict: 'major', overrideReason: 'Test environment only.' } });
+  });
+  it('refuses an override without a reason, or with only spaces', () => {
+    for (const reason of [undefined, '', '   ']) {
+      const r = confirmVerdict(incidentA1, classifyIncident(incidentA1, NOW), 'not_major', 'acc-1', NOW, { verdict: 'major', reason });
+      expect(r.ok).toBe(false);
+    }
+  });
+  it('refuses a reason over 1000 characters', () => {
+    const r = confirmVerdict(incidentA1, classifyIncident(incidentA1, NOW), 'not_major', 'acc-1', NOW, { verdict: 'major', reason: 'x'.repeat(1001) });
+    expect(r.ok).toBe(false);
+  });
+  it('cannot override "not enough data"', () => {
+    const empty: StoredClassification = { version: 1 };
+    const r = confirmVerdict(empty, classifyIncident(empty, NOW), 'insufficient', 'acc-1', NOW, { verdict: 'major', reason: 'r' });
+    expect(r.ok).toBe(false);
+  });
+  it('an override to major still needs the awareness time', () => {
+    const { awareAt: _a, ...noAware } = incidentA1;
+    const s = noAware as StoredClassification;
+    expect(confirmVerdict(s, classifyIncident(s, NOW), 'not_major', 'acc-1', NOW, { verdict: 'major', reason: 'r' }).ok).toBe(false);
+  });
+  it('agreeing with Cairn stores no reason, even if one is sent', () => {
+    const r = confirmVerdict(incidentC, classifyIncident(incidentC, NOW), 'major', 'acc-1', NOW, { verdict: 'major', reason: 'ignored' });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.overrideReason).toBeUndefined();
+    expect(r.value.cairnVerdict).toBe('major');
+  });
+  it('switching back to Cairn\'s verdict drops the reason; same verdict keeps the clock start', () => {
+    const over = confirmVerdict(incidentA1, classifyIncident(incidentA1, NOW), 'not_major', 'acc-1', NOW, { verdict: 'major', reason: 'r' });
+    if (!over.ok) throw new Error(over.error);
+    const back = confirmVerdict(over.value, classifyIncident(over.value, NOW), 'not_major', 'acc-2', '2026-12-16T10:00:00Z');
+    expect(back).toMatchObject({ ok: true, changed: true, value: { verdict: 'not_major', classifiedAt: '2026-12-16T10:00:00Z' } });
+    if (back.ok) expect(back.value.overrideReason).toBeUndefined();
+  });
+  it('withdraw clears the override too', () => {
+    const over = confirmVerdict(incidentA1, classifyIncident(incidentA1, NOW), 'not_major', 'acc-1', NOW, { verdict: 'major', reason: 'r' });
+    if (!over.ok) throw new Error(over.error);
+    const r = withdrawConfirmation(over.value);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value).not.toHaveProperty('cairnVerdict');
+    expect(r.value).not.toHaveProperty('overrideReason');
+  });
+});
+
+describe('Mark as sent with an entered time', () => {
+  const classifiedAt = '2026-12-16T09:00:30Z';
+  const confirmed: StoredClassification = { ...incidentC, verdict: 'major', classifiedAt, classifiedBy: 'acc-1' };
+  const CLICK = '2026-12-16T12:00:00Z';
+
+  it('defaults to the click time', () => {
+    expect(markSubmitted(confirmed, 'initial', CLICK)).toMatchObject({ ok: true, value: { initialSubmittedAt: CLICK, initialMarkedAt: CLICK } });
+  });
+  it('accepts an earlier time and keeps both the entered time and the click time', () => {
+    expect(markSubmitted(confirmed, 'initial', CLICK, '2026-12-16T10:15:00Z'))
+      .toMatchObject({ ok: true, value: { initialSubmittedAt: '2026-12-16T10:15:00Z', initialMarkedAt: CLICK } });
+  });
+  it('refuses a future time', () => {
+    expect(markSubmitted(confirmed, 'initial', CLICK, '2026-12-16T12:01:00Z').ok).toBe(false);
+  });
+  it('refuses a time before the classification; the same minute is allowed', () => {
+    expect(markSubmitted(confirmed, 'initial', CLICK, '2026-12-16T08:59:00Z').ok).toBe(false);
+    expect(markSubmitted(confirmed, 'initial', CLICK, '2026-12-16T09:00:00Z').ok).toBe(true);
+  });
+  it('refuses a time before the previous report', () => {
+    const s: StoredClassification = { ...confirmed, initialSubmittedAt: '2026-12-16T11:00:00Z' };
+    expect(markSubmitted(s, 'intermediate', CLICK, '2026-12-16T10:30:00Z').ok).toBe(false);
+    const withInter: StoredClassification = { ...s, intermediateSubmittedAt: ['2026-12-16T11:30:00Z'] };
+    expect(markSubmitted(withInter, 'final', CLICK, '2026-12-16T11:00:00Z').ok).toBe(false);
+    expect(markSubmitted(withInter, 'intermediate', CLICK, '2026-12-16T11:15:00Z').ok).toBe(false);
+  });
+  it('undo removes the click time with the entered time', () => {
+    const r = markSubmitted(confirmed, 'initial', CLICK, '2026-12-16T10:15:00Z');
+    if (!r.ok) throw new Error(r.error);
+    const u = undoSubmitted(r.value, 'initial');
+    if (!u.ok) throw new Error(u.error);
+    expect(u.value).not.toHaveProperty('initialSubmittedAt');
+    expect(u.value).not.toHaveProperty('initialMarkedAt');
+  });
+});

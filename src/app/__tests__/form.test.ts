@@ -82,6 +82,20 @@ describe('form <-> stored classification', () => {
     expect(back.occurredAt).toBe('2026-12-07T08:00:00Z'); // unchanged time keeps its exact text
   });
 
+  it('keeps an override (Cairn\'s verdict and the reason) and the "Mark as sent" click times', () => {
+    const prev: StoredClassification = {
+      version: 1, awareAt: '2026-12-07T08:00:00Z', verdict: 'major', cairnVerdict: 'not_major', overrideReason: 'r',
+      classifiedAt: '2026-12-07T10:00:00Z', initialSubmittedAt: '2026-12-07T11:00:00Z', initialMarkedAt: '2026-12-07T12:00:00Z',
+      intermediateSubmittedAt: ['2026-12-08T11:00:00Z'], intermediateMarkedAt: ['2026-12-08T11:00:05Z'],
+      finalSubmittedAt: '2027-01-05T11:00:00Z', finalMarkedAt: '2027-01-05T11:20:00Z',
+    };
+    const back = fromFormValues(toFormValues(prev, BERLIN), BERLIN, prev).classification!;
+    expect(back).toMatchObject({
+      cairnVerdict: 'not_major', overrideReason: 'r', initialMarkedAt: prev.initialMarkedAt,
+      intermediateMarkedAt: prev.intermediateMarkedAt, finalMarkedAt: prev.finalMarkedAt,
+    });
+  });
+
   it('"from Jira" survives only on fields the person did not change', () => {
     const prev: StoredClassification = {
       version: 1, occurredAt: '2026-12-07T08:00:00Z', awareAt: '2026-12-07T08:00:00Z', fromJira: ['occurredAt', 'awareAt'],

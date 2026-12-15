@@ -22,10 +22,18 @@ export interface StoredClassification extends Classification {
   classifiedBy?: string; // accountId of the person who pressed "Confirm classification"
   classifiedAt?: ISO;
   verdict?: VerdictKind; // the verdict that person confirmed
-  /** Times a person says they sent each report (SPEC 7.4: Cairn never submits anything). */
+  /** Cairn's verdict at the moment of confirming. Differs from `verdict` when the person overrode it. */
+  cairnVerdict?: VerdictKind;
+  /** Required written reason when the confirmed verdict differs from Cairn's. */
+  overrideReason?: string;
+  /** Times a person says they sent each report (SPEC 7.4: Cairn never submits anything). Clocks run from these. */
   initialSubmittedAt?: ISO;
   intermediateSubmittedAt?: ISO[];
   finalSubmittedAt?: ISO;
+  /** When the person pressed "Mark as sent" (the entered time above may be earlier). Same order as above. */
+  initialMarkedAt?: ISO;
+  intermediateMarkedAt?: ISO[];
+  finalMarkedAt?: ISO;
   updatedAt?: ISO;
   updatedBy?: string;
 }
@@ -49,6 +57,12 @@ export interface AuditEntry {
   action: 'save_inputs' | 'confirm' | 'withdraw' | 'mark_submitted' | 'undo_submitted' | 'save_profile' | 'save_space_settings';
   issueKey?: string;
   detail: string;
+  /** For 'confirm': Cairn's verdict, the verdict the person chose, and their reason if they differ. */
+  cairnVerdict?: VerdictKind;
+  chosenVerdict?: VerdictKind;
+  reason?: string;
+  /** For 'mark_submitted': the entered sent time (the entry's `at` is the click time). */
+  sentAt?: ISO;
 }
 
 /** SPEC 6.1: defaults for a fresh install. */

@@ -197,8 +197,9 @@ export function fromFormValues(v: FormValues, zone: string, previous: StoredClas
 
   // Keep what the form does not edit.
   if (previous) {
-    for (const k of ['rootCause', 'classifiedBy', 'classifiedAt', 'verdict', 'initialSubmittedAt', 'intermediateSubmittedAt',
-      'finalSubmittedAt'] as const) {
+    for (const k of ['rootCause', 'classifiedBy', 'classifiedAt', 'verdict', 'cairnVerdict', 'overrideReason',
+      'initialSubmittedAt', 'intermediateSubmittedAt', 'finalSubmittedAt', 'initialMarkedAt', 'intermediateMarkedAt',
+      'finalMarkedAt'] as const) {
       if (previous[k] !== undefined) (c as unknown as Record<string, unknown>)[k] = previous[k];
     }
     const kept = (previous.fromJira ?? []).filter((field) =>

@@ -70,6 +70,40 @@ describe('incident panel view', () => {
     expect(v.canConfirm).toBe(true);
   });
 
+  it('override: "Confirmed by ... against Cairn\'s reading", clocks follow the confirmed verdict', () => {
+    const stored: StoredClassification = {
+      ...demo('A1'), verdict: 'major', cairnVerdict: 'not_major', overrideReason: 'Supervisor asked us to report.',
+      classifiedAt: NOW, classifiedBy: 'acc-1',
+    };
+    const v = buildPanelView(inputs({ stored }));
+    expect(v.verdict?.kind).toBe('not_major');
+    expect(v.confirmation).toMatchObject({ verdict: 'major', cairnVerdict: 'not_major', against: true,
+      reason: 'Supervisor asked us to report.', matchesCurrent: true });
+    expect(v.clocks?.[0].status).toBe('pending');
+    expect(v.canConfirm).toBe(true); // back to Cairn's verdict
+    expect(v.canOverride).toBe(false); // already confirmed against
+  });
+
+  it('override offered in the other direction only, never for "not enough data"', () => {
+    expect(buildPanelView(inputs({ stored: demo('C') }))).toMatchObject({ canOverride: true, overrideTo: 'not_major' });
+    expect(buildPanelView(inputs({ stored: demo('A1') }))).toMatchObject({ canOverride: true, overrideTo: 'major' });
+    expect(buildPanelView(inputs({ stored: { version: 1 } }))).toMatchObject({ canOverride: false, canConfirm: false });
+    expect(buildPanelView(inputs({ stored: demo('C'), canEdit: false })).canOverride).toBe(false);
+  });
+
+  it('a back-dated sent time shows when the mark was made; the next deadline runs from the entered time', () => {
+    const stored: StoredClassification = {
+      ...demo('C'), verdict: 'major', classifiedAt: NOW, classifiedBy: 'acc-1',
+      initialSubmittedAt: '2026-12-16T10:00:00Z', initialMarkedAt: '2026-12-16T11:30:00Z',
+    };
+    const v = buildPanelView(inputs({ stored, now: '2026-12-16T12:00:00Z' }));
+    expect(v.clocks?.[0]).toMatchObject({ submittedLabel: 'Wed 16 Dec 2026, 11:00', markedLabel: 'Wed 16 Dec 2026, 12:30' });
+    // 10:00Z + 72 h = Sat 19 Dec 11:00 Berlin; a payment institution gets the Art. 5(4) move to Monday noon.
+    expect(v.clocks?.[1].rawDueLabel).toBe('Sat 19 Dec 2026, 11:00');
+    expect(v.clocks?.[1].dueLabel).toBe('Mon 21 Dec 2026, 12:00');
+    expect(v.nowLocal).toEqual({ date: '2026-12-16', time: '13:00' });
+  });
+
   it('not a JSM space: no form data, no verdict', () => {
     const v = buildPanelView(inputs({ mode: 'not_jsm', stored: demo('C') }));
     expect(v.verdict).toBeUndefined();

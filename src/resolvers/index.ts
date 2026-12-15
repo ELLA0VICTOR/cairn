@@ -4,12 +4,12 @@
 import Resolver from '@forge/resolver';
 import { kvs } from '@forge/kvs';
 import { classifyIncident, type Profile, type VerdictKind } from '../rules';
-import { fromFormValues, type FormValues } from '../app/form';
+import { fromFormValues, localToIso, type FormValues, type LocalDateTime } from '../app/form';
 import {
-  confirmVerdict, markSubmitted, undoSubmitted, withdrawConfirmation, type ActionResult, type ReportKind,
+  confirmVerdict, markSubmitted, undoSubmitted, withdrawConfirmation, type ActionResult, type Override, type ReportKind,
 } from '../app/incidentActions';
 import { KVS, type AuditEntry, type SpaceSettings, type StoredClassification } from '../app/model';
-import { buildPanelView, type PanelMode, type PanelView } from '../app/panelView';
+import { buildPanelView, formatInZone, type PanelMode, type PanelView } from '../app/panelView';
 import { PANEL_PERMISSIONS, parsePermissions } from '../app/permissions';
 import { affectedService } from '../app/prefill';
 import { validateProfile } from '../app/profile';
@@ -129,20 +129,24 @@ resolver.define('saveInputs', ({ payload, context }) => guard<PanelView>(async (
 }));
 
 /** Shared path for confirm / withdraw / mark / undo: load, apply a pure action, save, reload. */
-function action(name: string, apply: (stored: StoredClassification | undefined, payload: any, ctx: Ctx) => ActionResult,
-  auditAction: AuditEntry['action'], describe: (payload: any) => string) {
+type AuditExtra = Omit<AuditEntry, 'at' | 'by' | 'action' | 'issueKey'>;
+
+function action(name: string,
+  apply: (stored: StoredClassification | undefined, payload: any, ctx: Ctx, zone: string, now: string) => ActionResult,
+  auditAction: AuditEntry['action'], describe: (payload: any, value: StoredClassification, zone: string) => AuditExtra) {
   resolver.define(name, ({ payload, context }) => guard<PanelView>(async () => {
     const ctx = context as Ctx;
-    const { view, stored } = await loadPanel(ctx);
+    const { view, stored, zone } = await loadPanel(ctx);
     if (view.mode !== 'ready') return { ok: false, error: 'Cairn works on incidents in Jira Service Management spaces.' };
     if (!view.canEdit) return { ok: false, error: 'You need permission to edit this work item.' };
     if (!ctx.accountId) return { ok: false, error: 'Cairn could not tell who you are. Reload the page.' };
-    const r = apply(stored, payload ?? {}, ctx);
+    const now = nowISO();
+    const r = apply(stored, payload ?? {}, ctx, zone, now);
     if (!r.ok) return { ok: false, error: r.error };
     if (r.changed) {
       const saved = await saveStored(view.issueKey, r.value);
       if (!saved.ok) return saved;
-      await audit({ at: nowISO(), by: ctx.accountId, action: auditAction, issueKey: view.issueKey, detail: describe(payload ?? {}) });
+      await audit({ at: now, by: ctx.accountId, action: auditAction, issueKey: view.issueKey, ...describe(payload ?? {}, r.value, zone) });
     }
     return { ok: true, data: (await loadPanel(ctx)).view };
   }));
@@ -151,22 +155,55 @@ function action(name: string, apply: (stored: StoredClassification | undefined, 
 const VERDICTS: VerdictKind[] = ['major', 'not_major', 'insufficient'];
 const REPORTS: ReportKind[] = ['initial', 'intermediate', 'final'];
 
-action('confirm', (stored, p: { expected?: VerdictKind }, ctx) => {
+const VERDICT_WORDS: Record<VerdictKind, string> = { major: 'major', not_major: 'not major', insufficient: 'not enough data' };
+
+action('confirm', (stored, p: { expected?: VerdictKind; override?: Override }, ctx, _zone, now) => {
   if (!p.expected || !VERDICTS.includes(p.expected)) return { ok: false, error: 'Unknown verdict.' };
   if (!stored) return { ok: false, error: 'Save the incident inputs first.' };
-  const now = nowISO();
-  return confirmVerdict(stored, classifyIncident(stored, now), p.expected, ctx.accountId!, now);
-}, 'confirm', (p) => `Confirmed verdict: ${p.expected}`);
+  let override: Override | undefined;
+  if (p.override) {
+    if (p.override.verdict !== 'major' && p.override.verdict !== 'not_major') return { ok: false, error: 'Unknown verdict.' };
+    override = { verdict: p.override.verdict, reason: typeof p.override.reason === 'string' ? p.override.reason : undefined };
+  }
+  return confirmVerdict(stored, classifyIncident(stored, now), p.expected, ctx.accountId!, now, override);
+}, 'confirm', (_p, v) => {
+  const chosen = v.verdict!;
+  const cairn = v.cairnVerdict ?? chosen;
+  return {
+    detail: chosen === cairn
+      ? `Confirmed verdict: ${VERDICT_WORDS[chosen]} (Cairn's reading: ${VERDICT_WORDS[cairn]})`
+      : `Confirmed verdict: ${VERDICT_WORDS[chosen]} against Cairn's reading (${VERDICT_WORDS[cairn]}). Reason: ${v.overrideReason}`,
+    cairnVerdict: cairn,
+    chosenVerdict: chosen,
+    ...(v.overrideReason ? { reason: v.overrideReason } : {}),
+  };
+});
 
-action('withdraw', (stored) => withdrawConfirmation(stored), 'withdraw', () => 'Withdrew the confirmed verdict');
+action('withdraw', (stored) => withdrawConfirmation(stored), 'withdraw', () => ({ detail: 'Withdrew the confirmed verdict' }));
 
-action('markSubmitted', (stored, p: { kind?: ReportKind }) =>
-  p.kind && REPORTS.includes(p.kind) ? markSubmitted(stored, p.kind, nowISO()) : { ok: false, error: 'Unknown report.' },
-'mark_submitted', (p) => `Marked the ${p.kind} report as sent`);
+const sentTimeOf = (v: StoredClassification, kind: ReportKind) =>
+  kind === 'initial' ? v.initialSubmittedAt
+    : kind === 'final' ? v.finalSubmittedAt
+      : v.intermediateSubmittedAt?.[v.intermediateSubmittedAt.length - 1];
+
+action('markSubmitted', (stored, p: { kind?: ReportKind; sentAt?: LocalDateTime }, _ctx, zone, now) => {
+  if (!p.kind || !REPORTS.includes(p.kind)) return { ok: false, error: 'Unknown report.' };
+  let sentAt = now;
+  if (p.sentAt) {
+    const t = localToIso({ date: String(p.sentAt.date ?? ''), time: String(p.sentAt.time ?? '') }, zone);
+    if (t.error) return { ok: false, error: t.error };
+    if (!t.iso) return { ok: false, error: 'Enter the date and time the report was sent.' };
+    sentAt = t.iso;
+  }
+  return markSubmitted(stored, p.kind, now, sentAt);
+}, 'mark_submitted', (p, v, zone) => {
+  const sentAt = sentTimeOf(v, p.kind);
+  return { detail: `Marked the ${p.kind} report as sent at ${formatInZone(sentAt, zone)} (${zone})`, sentAt };
+});
 
 action('undoSubmitted', (stored, p: { kind?: ReportKind }) =>
   p.kind && REPORTS.includes(p.kind) ? undoSubmitted(stored, p.kind) : { ok: false, error: 'Unknown report.' },
-'undo_submitted', (p) => `Undid the "sent" mark on the ${p.kind} report`);
+'undo_submitted', (p) => ({ detail: `Undid the "sent" mark on the ${p.kind} report` }));
 
 // ---------------------------------------------------------------- project page
 
