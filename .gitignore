@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Logs
+*.log
+npm-debug.log*
+
+# Build and test output
+dist/
+build/
+out/
+coverage/
+
+# Forge local caches and tunnel files
+.forge/
+.forge-*/
+.tunnel/
+*.tunnel.*
+.ngrok/
+cloudflared*
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json
