@@ -1,14 +1,48 @@
+// Scheduled trigger (interval: day), SPEC 4 item 3: re-scores every recurring-incident group, records when a
+// group is first found meeting Art. 8(2) (READING R-07), and writes the monthly log entry on the first run of
+// each calendar month. It runs as the app (there is no user), reads only, and never classifies or starts a
+// clock: a person still confirms.
 import { kvs } from '@forge/kvs';
-import { HEARTBEAT_KEY, Heartbeat } from './phase0';
+import { monthKey, monthlyAssessment, type MonthlyAssessment } from './app/groups';
+import { KVS } from './app/model';
+import { loadAllGroups, scoreAndSave } from './backend/groups';
+import { loadProfile } from './backend/store';
+import { HEARTBEAT_KEY, type Heartbeat } from './phase0';
 
-// Scheduled trigger (interval: day). Phase 0: prove the trigger fires on a
-// real install by writing a timestamp to KVS. The project page shows it.
+export async function runCheck(now: string): Promise<{ groups: number; newly: string[]; logged: boolean }> {
+  const { profile } = await loadProfile();
+  const groups = await loadAllGroups(undefined, 'app');
+  const scored = [];
+  for (const [rootCause, members] of groups) {
+    try {
+      const r = await scoreAndSave(rootCause, members, profile, now, 'scheduled_check');
+      if (r.record) scored.push({ record: r.record, newly: r.newly });
+    } catch (e) {
+      console.error(`cairn-daily-check: could not score ${rootCause}`, e instanceof Error ? e.message : e);
+    }
+  }
+  const month = monthKey(now, profile.timeZone);
+  const existing = (await kvs.get(KVS.assessment(month))) as MonthlyAssessment | undefined;
+  let logged = false;
+  if (!existing) {
+    await kvs.set(KVS.assessment(month), monthlyAssessment(scored, now, profile.timeZone, 'scheduled_check') as never);
+    logged = true;
+  }
+  return { groups: scored.length, newly: scored.filter((s) => s.newly).map((s) => s.record.rootCause), logged };
+}
+
 export const dailyCheck = async (): Promise<void> => {
+  const now = new Date().toISOString();
   const previous = (await kvs.get(HEARTBEAT_KEY)) as Heartbeat | undefined;
-  const next: Heartbeat = {
-    lastRunAt: new Date().toISOString(),
-    runCount: (previous?.runCount ?? 0) + 1,
-  };
-  await kvs.set(HEARTBEAT_KEY, next);
-  console.log(`cairn-daily-check ran: ${next.lastRunAt} (run ${next.runCount})`);
+  let summary = '';
+  try {
+    const r = await runCheck(now);
+    summary = `${r.groups} groups scored${r.newly.length ? `, newly meeting Art. 8(2): ${r.newly.join(', ')}` : ''}${r.logged ? ', monthly log written' : ''}`;
+  } catch (e) {
+    summary = `failed: ${e instanceof Error ? e.message : String(e)}`;
+    console.error('cairn-daily-check failed', summary);
+  }
+  const next: Heartbeat = { lastRunAt: now, runCount: (previous?.runCount ?? 0) + 1, summary };
+  await kvs.set(HEARTBEAT_KEY, next as never);
+  console.log(`cairn-daily-check ran: ${now} (run ${next.runCount}): ${summary}`);
 };

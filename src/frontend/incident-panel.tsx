@@ -9,9 +9,11 @@ import {
 } from '../app/form';
 import { ECONOMIC_LINE_LABELS, INPUT_LABELS } from '../app/labels';
 import { MEMBER_STATES } from '../app/model';
-import type { ClockView, PanelView, ThresholdView } from '../app/panelView';
+import type { ClockView, PanelView } from '../app/panelView';
 import { NOT_APPLICABLE_TEXT } from '../rules/recurring';
 import type { VerdictKind } from '../rules/types';
+import type { LinkOutcome } from '../resolvers';
+import { GroupSection, RepeatsSection, ThresholdRow } from './group-sections';
 import { ErrorBox, FOOTER, ReadingNotes, resultLozenge, type Reply } from './shared';
 
 type ReportKind = 'initial' | 'intermediate' | 'final';
@@ -227,19 +229,6 @@ const IncidentForm = (p: FieldProps & { view: PanelView; onSave: () => void; onC
 
 // ------------------------------------------------------------------ result pieces
 
-const ThresholdRow = ({ t }: { t: ThresholdView }) => (
-  <Stack space="space.050">
-    <Inline space="space.100" alignBlock="center">
-      {resultLozenge(t.result)}
-      <Text weight="medium">{t.title}</Text>
-      <Text size="small">{t.article}</Text>
-      {t.estimate && <Lozenge appearance="default">estimate</Lozenge>}
-    </Inline>
-    {t.result !== 'unknown' && t.details.map((d, i) => <Text key={i} size="small">{d}</Text>)}
-    {t.missing.length > 0 && <Text size="small">Needs: {t.missing.join('; ')}</Text>}
-  </Stack>
-);
-
 interface MarkForm {
   kind: ReportKind;
   sentAt: LocalDateTime;
@@ -316,6 +305,7 @@ const App = () => {
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [markForm, setMarkForm] = useState<MarkForm | null>(null);
+  const [repeatsVersion, setRepeatsVersion] = useState(0);
 
   const accept = (v: PanelView) => {
     setView(v);
@@ -414,6 +404,7 @@ const App = () => {
             <Heading size="small">{v.headline}</Heading>
           </Inline>
           <Text>{v.reason}</Text>
+          {view.group && <Text weight="medium">{view.group.line}</Text>}
           {v.estimate && <Text size="small">Some figures are estimates, so this may change.</Text>}
           {v.missing.length > 0 && (
             <Stack space="space.050">
@@ -522,6 +513,13 @@ const App = () => {
         </Stack>
       )}
 
+      {view.group && (
+        <GroupSection group={view.group} currentKey={view.issueKey} canUnlink={view.canLinkProblem}
+          blockedReason={view.linkBlockedReason} busy={busy === 'unlink'}
+          onUnlink={readOnly ? undefined : () => run('unlink', 'unlinkProblem', {}, 'Removed from the group. The link to the Problem is gone.',
+            () => setRepeatsVersion((n) => n + 1))} />
+      )}
+
       {v && (
         <Stack space="space.200">
           <Heading size="xsmall">Materiality thresholds (Art. 9)</Heading>
@@ -533,6 +531,16 @@ const App = () => {
           {v.thresholds.map((t) => <ThresholdRow key={t.id} t={t} />)}
         </Stack>
       )}
+
+      <RepeatsSection issueKey={view.issueKey} version={repeatsVersion} onLinked={(o: LinkOutcome) => {
+        accept(o.view);
+        setRepeatsVersion((n) => n + 1);
+        const what = o.created ? `Created Problem ${o.problemKey} and linked ${o.linked.join(', ')} to it.` : `Linked ${o.linked.join(', ')} under ${o.problemKey}.`;
+        setNotice(o.linked.length ? `${what} Cairn checked the group against Art. 8(2).` : null);
+        setError(o.failed.length
+          ? `Not everything was linked: ${o.failed.map((f) => `${f.key} (${f.error})`).join('; ')}. Retry for those incidents.`
+          : null);
+      }} />
 
       {view.readings.length > 0 && (
         <Stack space="space.100">

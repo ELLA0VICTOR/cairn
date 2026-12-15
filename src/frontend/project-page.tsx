@@ -7,6 +7,8 @@ import { invoke } from '@forge/bridge';
 import { ENTITY_TYPES, MEMBER_STATES } from '../app/model';
 import type { Profile } from '../rules/types';
 import type { ProjectPageData } from '../resolvers';
+import { NOT_APPLICABLE_TEXT } from '../rules/recurring';
+import { GroupSection } from './group-sections';
 import { ErrorBox, FOOTER, type Reply } from './shared';
 
 /** Time zones of the EU Member States, keyed by country code (used to suggest a zone). */
@@ -176,13 +178,104 @@ const SpaceCheck = ({ data }: { data: ProjectPageData }) => (
       {found(!!data.checks.affectedServicesField, 'found', 'not on this site')}
       <Text>Affected services field{data.checks.affectedServicesField ? '' : '. Cairn uses components to tell services apart instead.'}</Text>
     </Inline>
-    <Text size="small">Scheduled check last ran: {data.lastCheckRunAt ? new Date(data.lastCheckRunAt).toUTCString() : 'not yet (it runs daily)'}</Text>
+  </Stack>
+);
+
+type Run = (key: string, fn: string, success: string) => Promise<void>;
+
+const GroupsSection = ({ data, busy, run }: { data: ProjectPageData; busy: string | null; run: Run }) => {
+  const applies = !data.profile.isMicroenterprise && !data.profile.isArt16_1Entity;
+  return (
+    <Stack space="space.300">
+      <Stack space="space.100">
+        <Heading size="small">Recurring incidents</Heading>
+        <Text>Incidents a person linked under one Problem, checked together against DORA Art. 8(2) (Delegated
+          Regulation 2024/1772). Cairn checks every group daily. A person confirms any classification.</Text>
+      </Stack>
+      {!applies && <SectionMessage appearance="information"><Text>{NOT_APPLICABLE_TEXT}</Text></SectionMessage>}
+      {data.groupsError && <ErrorBox title="Cairn could not load the groups" message={data.groupsError} />}
+      {applies && data.groups.length === 0 && !data.groupsError && (
+        <Text>No groups yet. Open an incident and use "Likely repeats" to link incidents with the same root cause
+          under one Problem{data.canManageDemo && !data.demo ? ', or load the demo scenario below' : ''}.</Text>
+      )}
+      {applies && data.groups.map((g) => (
+        <Box key={g.rootCause} xcss={{ borderColor: 'color.border', borderWidth: 'border.width', borderStyle: 'solid', borderRadius: 'border.radius', padding: 'space.200' }}>
+          <GroupSection group={g} canUnlink={false} busy={false} />
+        </Box>
+      ))}
+      {applies && data.isJsm && (
+        <Inline space="space.100" alignBlock="center">
+          <LoadingButton isLoading={busy === 'check'} onClick={() => run('check', 'checkGroups', 'Checked every group in this space now.')}>
+            Check groups now
+          </LoadingButton>
+          <Text size="small">{data.lastCheckRunAt
+            ? `Scheduled check last ran ${new Date(data.lastCheckRunAt).toUTCString()}${data.lastCheckSummary ? `: ${data.lastCheckSummary}` : ''}.`
+            : 'The scheduled check runs once a day.'}</Text>
+        </Inline>
+      )}
+    </Stack>
+  );
+};
+
+const MonthlyLog = ({ data }: { data: ProjectPageData }) => (
+  <Stack space="space.150">
+    <Heading size="small">Monthly assessment log</Heading>
+    <Text size="small">The first check of each calendar month records how many groups it reviewed and which meet Art. 8(2).</Text>
+    {data.assessments.length === 0
+      ? <Text>No entries yet. The first entry is written by the first check of the month.</Text>
+      : data.assessments.map((a) => <Text key={a.month}>{a.text}</Text>)}
+  </Stack>
+);
+
+const DemoControls = ({ data, busy, run }: { data: ProjectPageData; busy: string | null; run: Run }) => (
+  <Stack space="space.150">
+    <Heading size="small">Demo scenario</Heading>
+    {data.demo ? (
+      <Stack space="space.100">
+        <Text>Demo data is loaded in {data.demo.projectKey}: {data.demo.count} work items labelled cairn-demo, loaded
+          {' '}{new Date(data.demo.loadedAt).toUTCString()}.</Text>
+        <Inline>
+          <LoadingButton appearance="danger" isLoading={busy === 'removeDemo'}
+            onClick={() => run('removeDemo', 'removeDemo', 'Demo data removed. Only the work items Cairn created for the demo were deleted.')}>
+            Remove demo data
+          </LoadingButton>
+        </Inline>
+        <Text size="small">Deletes exactly the work items the demo created, and nothing else.</Text>
+      </Stack>
+    ) : (
+      <Stack space="space.100">
+        <Text>Creates 7 incidents and 2 Problems in this space, labelled cairn-demo: a group of three Payments API
+          failures that together meet Art. 8(2), a group of two that does not, one incident that is major on its own,
+          and one likely repeat outside the 6-month window. Their dates (Aug to Dec 2026) are stored in Cairn's
+          classification, because Jira's created date cannot be backdated.</Text>
+        <Inline>
+          <LoadingButton appearance="primary" isLoading={busy === 'loadDemo'}
+            onClick={() => run('loadDemo', 'loadDemo', 'Demo scenario loaded. Open the groups above, or any demo incident.')}>
+            Load demo scenario
+          </LoadingButton>
+        </Inline>
+      </Stack>
+    )}
   </Stack>
 );
 
 const App = () => {
   const [data, setData] = useState<ProjectPageData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const run: Run = async (key, fn, success) => {
+    setBusy(key); setError(null); setNotice(null);
+    try {
+      const r = (await invoke(fn)) as Reply<ProjectPageData>;
+      if (r.ok) { setData(r.data); setNotice(success); }
+      else { setError(r.error); await load(); }
+    } catch {
+      setError('Cairn could not reach its backend. Retry.');
+    } finally { setBusy(null); }
+  };
 
   const load = async () => {
     setLoadError(null);
@@ -201,12 +294,16 @@ const App = () => {
   return (
     <Stack space="space.400">
       <Stack space="space.100">
-        <Text>DORA major and recurring incident checks for {data.projectName}. Groups of linked incidents and the
-          monthly assessment log arrive on this page next.</Text>
+        <Text>DORA major and recurring incident checks for {data.projectName}.</Text>
       </Stack>
       {!data.isJsm && (
         <SectionMessage appearance="information"><Text>Cairn works on incidents in Jira Service Management spaces.</Text></SectionMessage>
       )}
+      {error && <ErrorBox message={error} />}
+      {notice && <SectionMessage appearance="success"><Text>{notice}</Text></SectionMessage>}
+      {data.isJsm && <GroupsSection data={data} busy={busy} run={run} />}
+      {data.isJsm && <MonthlyLog data={data} />}
+      {data.canManageDemo && <DemoControls data={data} busy={busy} run={run} />}
       <ProfileForm data={data} onSaved={setData} />
       {data.isJsm && <WorkTypesForm data={data} onSaved={setData} />}
       {data.isJsm && <SpaceCheck data={data} />}

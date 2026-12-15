@@ -12,6 +12,9 @@ export const KVS = {
   holidays: 'holidays',
   spaceSettings: (projectId: string) => `settings:${projectId}`,
   audit: (id: string) => `audit:${id}`,
+  group: (rootCause: string) => `groups:${rootCause}`,
+  assessment: (month: string) => `assessments:${month}`,
+  demoCreated: 'demo:created',
 } as const;
 
 /** Issue property `cairn` (SPEC 6.2) plus what a person records after confirming. */
@@ -38,6 +41,10 @@ export interface StoredClassification extends Classification {
   updatedBy?: string;
 }
 
+/** The issue property as stored, or undefined for anything else (e.g. the Phase 0 test property). */
+export const asStored = (v: unknown): StoredClassification | undefined =>
+  v && typeof v === 'object' && (v as { version?: unknown }).version === PROPERTY_VERSION ? (v as StoredClassification) : undefined;
+
 /** KVS `profile` (SPEC 6.1). NIS2 fields arrive with the NIS2 pack. */
 export interface StoredProfile extends Profile {
   savedAt?: ISO;
@@ -54,7 +61,8 @@ export interface SpaceSettings {
 export interface AuditEntry {
   at: ISO;
   by: string; // accountId
-  action: 'save_inputs' | 'confirm' | 'withdraw' | 'mark_submitted' | 'undo_submitted' | 'save_profile' | 'save_space_settings';
+  action: 'save_inputs' | 'confirm' | 'withdraw' | 'mark_submitted' | 'undo_submitted' | 'save_profile' | 'save_space_settings'
+    | 'link_problem' | 'unlink_problem' | 'load_demo' | 'remove_demo' | 'check_groups';
   issueKey?: string;
   detail: string;
   /** For 'confirm': Cairn's verdict, the verdict the person chose, and their reason if they differ. */

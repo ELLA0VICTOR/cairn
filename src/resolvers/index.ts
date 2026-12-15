@@ -2,25 +2,35 @@
 // Trust rule: the work item, space and person come from the Forge context, never from the payload.
 // Every write is read back with one retry; every reply is { ok: true, data } or { ok: false, error }.
 import Resolver from '@forge/resolver';
-import { kvs } from '@forge/kvs';
+import { kvs, WhereConditions } from '@forge/kvs';
 import { classifyIncident, type Profile, type VerdictKind } from '../rules';
 import { fromFormValues, localToIso, type FormValues, type LocalDateTime } from '../app/form';
 import {
   confirmVerdict, markSubmitted, undoSubmitted, withdrawConfirmation, type ActionResult, type Override, type ReportKind,
 } from '../app/incidentActions';
-import { KVS, type AuditEntry, type SpaceSettings, type StoredClassification } from '../app/model';
+import { KVS, PROPERTY_KEY, asStored, type AuditEntry, type SpaceSettings, type StoredClassification } from '../app/model';
 import { buildPanelView, formatInZone, type PanelMode, type PanelView } from '../app/panelView';
 import { PANEL_PERMISSIONS, parsePermissions } from '../app/permissions';
-import { affectedService } from '../app/prefill';
+import {
+  assessmentText, groupView, ISSUE_KEY, monthKey, monthlyAssessment, type GroupRecord, type GroupView, type MonthlyAssessment,
+} from '../app/groups';
+import { demoClassification, demoGroupAwareAt, demoIncidentFields, demoProblemFields, type DemoCreated } from '../demo/plan';
+import { DEMO_GROUP_A_AWARE_AT, DEMO_INCIDENTS } from '../demo/scenario';
+import { affectedService, normaliseJiraTime } from '../app/prefill';
+import {
+  adfToText, findLikelyRepeats, problemDescription, type RepeatCandidate, type RepeatSource,
+} from '../app/repeats';
 import { validateProfile } from '../app/profile';
 import { writeVerified } from '../app/retry';
 import {
-  findAffectedServicesField, findProblemLinkType, findProblemType, isDefaultIncidentTypeName, isIncidentWorkType,
+  baseName, findAffectedServicesField, findProblemLinkType, findProblemType, isDefaultIncidentTypeName, isIncidentWorkType,
+  PROBLEM_FALLBACK_LABEL,
 } from '../app/workTypes';
 import {
-  JiraError, getFields, getGlobalPermissions, getIssue, getLinkTypes, getProject, getProjectPermissions,
-  getProjectWorkTypes, getProperty, setProperty,
+  JiraError, createIssue, createLink, deleteLink, getFields, getGlobalPermissions, getIssue, getIssueLinks, getLinkTypes,
+  deleteIssue, getProject, getProjectPermissions, getProjectWorkTypes, getProperty, searchJql, setProperty, type IssueJson,
 } from '../backend/jira';
+import { assess, loadAllGroups, loadGroupMembers, loadGroupRecord, scoreAndSave, type LoadedMember } from '../backend/groups';
 import { addAudit, loadHolidays, loadProfile, loadSpaceSettings, setVerified } from '../backend/store';
 import { HEARTBEAT_KEY, type Heartbeat } from '../phase0';
 
@@ -34,6 +44,8 @@ type Ctx = {
 const resolver = new Resolver();
 
 const nowISO = () => new Date().toISOString();
+
+const NOT_INCIDENT = 'Cairn works on incidents in Jira Service Management spaces.';
 
 async function guard<T>(fn: () => Promise<Reply<T>>): Promise<Reply<T>> {
   try {
@@ -59,8 +71,6 @@ const issueKeyFrom = (ctx: Ctx): string => {
   return key;
 };
 
-const asStored = (v: unknown): StoredClassification | undefined =>
-  v && typeof v === 'object' && (v as { version?: unknown }).version === 1 ? (v as StoredClassification) : undefined;
 
 // ---------------------------------------------------------------- incident panel
 
@@ -68,13 +78,27 @@ interface PanelLoad {
   view: PanelView;
   stored?: StoredClassification;
   zone: string;
+  profile: Profile;
+  issue: IssueJson;
+  incidentTypeIds: string[] | null;
 }
 
-async function loadPanel(ctx: Ctx): Promise<PanelLoad> {
+/** Occurrence date for grouping and repeats (READING R-05), else Jira's created date. */
+const occurredOf = (stored: StoredClassification | undefined, created?: string) =>
+  stored?.occurredAt ?? stored?.detectedAt ?? normaliseJiraTime(created ?? undefined);
+
+/** Merge members known in memory (just written) over what the JQL index returned (it can lag a moment). */
+const mergeMembers = (fromIndex: LoadedMember[], fresh: LoadedMember[], rootCause: string) => {
+  const byKey = new Map(fromIndex.map((m) => [m.key, m]));
+  for (const m of fresh) byKey.set(m.key, m);
+  return [...byKey.values()].filter((m) => m.stored?.rootCause === rootCause);
+};
+
+async function loadPanel(ctx: Ctx, fresh: LoadedMember[] = []): Promise<PanelLoad> {
   const issueKey = issueKeyFrom(ctx);
   const allFields = await getFields();
   const servicesField = findAffectedServicesField(allFields);
-  const wanted = ['issuetype', 'project', 'created', 'resolutiondate', 'components', ...(servicesField ? [servicesField.id] : [])];
+  const wanted = ['issuetype', 'project', 'created', 'resolutiondate', 'components', 'summary', ...(servicesField ? [servicesField.id] : [])];
   const [issue, rawStored, { profile, saved }, holidays] = await Promise.all([
     getIssue(issueKey, wanted), getProperty<unknown>(issueKey), loadProfile(), loadHolidays(),
   ]);
@@ -89,12 +113,24 @@ async function loadPanel(ctx: Ctx): Promise<PanelLoad> {
     ? 'not_jsm'
     : isIncidentWorkType(type, settings.incidentWorkTypeIds) ? 'ready' : 'not_incident';
   const stored = asStored(rawStored);
+  const now = nowISO();
+  let group: PanelView['group'];
+  if (mode === 'ready' && stored?.rootCause && ISSUE_KEY.test(stored.rootCause)) {
+    const rc = stored.rootCause;
+    const self: LoadedMember = { key: issueKey, summary: String(issue.fields.summary ?? ''), projectKey: project.key, stored };
+    const [indexed, record] = await Promise.all([loadGroupMembers(rc), loadGroupRecord(rc)]);
+    const members = mergeMembers(indexed, [...fresh, self], rc);
+    const result = assess(rc, members, profile, now);
+    const occurred = Object.fromEntries(members.map((m) => [m.key, m.stored?.occurredAt ?? m.stored?.detectedAt]));
+    group = groupView(result, members.map((m) => ({ key: m.key, summary: m.summary })), occurred, profile.timeZone, record);
+  }
   const view = buildPanelView({
     mode, issueKey, projectKey: project.key, workTypeName: type.name, fields: issue.fields, stored, profile,
     profileSaved: saved, holidays, canEdit: perms.EDIT_ISSUES === true,
-    service: affectedService(issue.fields, servicesField?.id), now: nowISO(),
+    canCreate: perms.CREATE_ISSUES === true, canLink: perms.LINK_ISSUES === true,
+    service: affectedService(issue.fields, servicesField?.id), now, group,
   });
-  return { view, stored, zone: profile.timeZone };
+  return { view, stored, zone: profile.timeZone, profile, issue, incidentTypeIds: settings.incidentWorkTypeIds };
 }
 
 /** Write the issue property, read it back, retry once. */
@@ -125,7 +161,9 @@ resolver.define('saveInputs', ({ payload, context }) => guard<PanelView>(async (
   const saved = await saveStored(view.issueKey, value);
   if (!saved.ok) return saved;
   await audit({ at: value.updatedAt!, by: ctx.accountId ?? '', action: 'save_inputs', issueKey: view.issueKey, detail: 'Saved incident inputs' });
-  return { ok: true, data: (await loadPanel(ctx)).view };
+  const self: LoadedMember = { key: view.issueKey, summary: '', projectKey: view.projectKey, stored: value };
+  if (value.rootCause) await rescore(value.rootCause, [self]);
+  return { ok: true, data: (await loadPanel(ctx, [self])).view };
 }));
 
 /** Shared path for confirm / withdraw / mark / undo: load, apply a pure action, save, reload. */
@@ -205,6 +243,198 @@ action('undoSubmitted', (stored, p: { kind?: ReportKind }) =>
   p.kind && REPORTS.includes(p.kind) ? undoSubmitted(stored, p.kind) : { ok: false, error: 'Unknown report.' },
 'undo_submitted', (p) => ({ detail: `Undid the "sent" mark on the ${p.kind} report` }));
 
+// ---------------------------------------------------------------- groups, likely repeats and the Problem button
+
+/** Re-score a group after a person changed it; failures are logged, never shown as a failed save. */
+async function rescore(rootCause: string, fresh: LoadedMember[]) {
+  try {
+    const { profile } = await loadProfile();
+    const members = mergeMembers(await loadGroupMembers(rootCause), fresh, rootCause);
+    await scoreAndSave(rootCause, members, profile, nowISO(), 'person');
+  } catch (e) {
+    console.error('cairn group rescore failed', e instanceof Error ? e.message : e);
+  }
+}
+
+export interface RepeatView extends RepeatCandidate {
+  services: string[];
+  occurredLabel?: string;
+}
+
+export interface RepeatsData {
+  current: { key: string; summary: string; services: string[] };
+  candidates: RepeatView[];
+  rootCause?: string;
+  canLink: boolean;
+  blockedReason?: string;
+  problemTypeName?: string; // undefined = Task labelled cairn-problem
+  linkTypeName?: string;
+  linkFallback: boolean;
+}
+
+const incidentJql = (projectId: string, typeIds: string[]) =>
+  `project = ${projectId}${typeIds.length ? ` AND issuetype in (${typeIds.join(',')})` : ''}`;
+
+resolver.define('getRepeats', ({ context }) => guard<RepeatsData>(async () => {
+  const ctx = context as Ctx;
+  const { view, stored, issue, incidentTypeIds } = await loadPanel(ctx);
+  if (view.mode !== 'ready') return { ok: false, error: NOT_INCIDENT };
+  const project = issue.fields.project!;
+  const [allFields, types, links] = await Promise.all([getFields(), getProjectWorkTypes(project.id), getLinkTypes()]);
+  const servicesField = findAffectedServicesField(allFields);
+  const typeIds = types.filter((t) => isIncidentWorkType(t, incidentTypeIds)).map((t) => t.id).filter((id) => /^\d+$/.test(id));
+  const fields = ['summary', 'description', 'components', 'created', ...(servicesField ? [servicesField.id] : [])];
+  const [full, others] = await Promise.all([
+    getIssue(view.issueKey, fields),
+    searchJql(`${incidentJql(project.id, typeIds)} AND key != ${view.issueKey} ORDER BY created DESC`, fields, { properties: [PROPERTY_KEY], limit: 200 }),
+  ]);
+  const toSource = (i: IssueJson, s: StoredClassification | undefined): RepeatSource => ({
+    key: i.key,
+    summary: String(i.fields.summary ?? ''),
+    description: adfToText(i.fields.description),
+    services: affectedService(i.fields, servicesField?.id).names,
+    occurredAt: occurredOf(s, i.fields.created),
+    rootCause: s?.rootCause,
+  });
+  const current = toSource({ ...full, key: view.issueKey }, stored);
+  const sources = others.map((o) => toSource(o, asStored(o.properties?.[PROPERTY_KEY])));
+  const candidates = findLikelyRepeats(current, sources).map((c) => ({
+    ...c,
+    services: sources.find((x) => x.key === c.key)?.services ?? [],
+    occurredLabel: formatInZone(c.occurredAt, view.timeZone)?.replace(/^\w+ /, ''),
+  }));
+  const link = findProblemLinkType(links);
+  return {
+    ok: true,
+    data: {
+      current: { key: current.key, summary: current.summary, services: current.services },
+      candidates,
+      rootCause: stored?.rootCause,
+      canLink: view.canLinkProblem,
+      blockedReason: view.linkBlockedReason,
+      problemTypeName: findProblemType(types)?.name,
+      linkTypeName: link.type?.name,
+      linkFallback: link.fallback,
+    },
+  };
+}));
+
+export interface LinkOutcome {
+  view: PanelView;
+  problemKey: string;
+  created: boolean;
+  linked: string[];
+  failed: { key: string; error: string }[];
+}
+
+const errText = (e: unknown) => (e instanceof JiraError ? e.message : e instanceof Error ? e.message : 'Unknown error.');
+
+resolver.define('linkProblem', ({ payload, context }) => guard<LinkOutcome>(async () => {
+  const ctx = context as Ctx;
+  const { view, stored, issue, incidentTypeIds } = await loadPanel(ctx);
+  if (view.mode !== 'ready') return { ok: false, error: NOT_INCIDENT };
+  if (!view.canLinkProblem) return { ok: false, error: view.linkBlockedReason ?? 'You cannot link work items here.' };
+  if (!ctx.accountId) return { ok: false, error: 'Cairn could not tell who you are. Reload the page.' };
+  const p = (payload ?? {}) as { keys?: unknown; summary?: unknown };
+  const keys = [...new Set((Array.isArray(p.keys) ? p.keys : []).filter((k): k is string => typeof k === 'string'))]
+    .filter((k) => k !== view.issueKey);
+  if (keys.length === 0) return { ok: false, error: 'Tick at least one other incident to link with this one.' };
+  if (keys.length > 20) return { ok: false, error: 'Link at most 20 incidents at a time.' };
+  if (keys.some((k) => !ISSUE_KEY.test(k))) return { ok: false, error: 'One of the work item keys is not valid.' };
+  const project = issue.fields.project!;
+
+  // Check everything before writing anything.
+  const [found, types, links] = await Promise.all([
+    searchJql(`key in (${keys.join(',')}) AND project = ${project.id}`, ['issuetype', 'summary'], { properties: [PROPERTY_KEY], limit: 20 }),
+    getProjectWorkTypes(project.id), getLinkTypes(),
+  ]);
+  const missing = keys.filter((k) => !found.some((f) => f.key === k));
+  if (missing.length) return { ok: false, error: `Cairn could not find ${missing.join(', ')} in this space, or you cannot see it.` };
+  const notIncident = found.filter((f) => !f.fields.issuetype || !isIncidentWorkType(f.fields.issuetype, incidentTypeIds));
+  if (notIncident.length) return { ok: false, error: `${notIncident.map((f) => f.key).join(', ')} is not an incident work type in this space.` };
+  const linkType = findProblemLinkType(links);
+  if (!linkType.type) return { ok: false, error: 'This site has no "Problem/Incident" or "Relates" link type, so Cairn cannot link the incidents.' };
+
+  const members: LoadedMember[] = [
+    { key: view.issueKey, summary: String(issue.fields.summary ?? ''), projectKey: project.key, stored },
+    ...found.map((f) => ({ key: f.key, summary: String(f.fields.summary ?? ''), projectKey: project.key, stored: asStored(f.properties?.[PROPERTY_KEY]) })),
+  ];
+  const roots = [...new Set(members.map((m) => m.stored?.rootCause).filter((r): r is string => !!r))];
+  if (roots.length > 1) {
+    return { ok: false, error: `These incidents are already linked to different Problems (${roots.join(', ')}). Remove them from one group first.` };
+  }
+
+  let problemKey = roots[0];
+  let created = false;
+  if (!problemKey) {
+    const summary = typeof p.summary === 'string' ? p.summary.trim() : '';
+    if (!summary) return { ok: false, error: 'Give the Problem a summary.' };
+    if (summary.length > 255) return { ok: false, error: 'Keep the Problem summary under 255 characters.' };
+    const problemType = findProblemType(types);
+    const task = problemType ? undefined : types.find((t) => !t.subtask && baseName(t.name).toLowerCase() === 'task');
+    const type = problemType ?? task;
+    if (!type) return { ok: false, error: 'This space has neither a Problem nor a Task work type, so Cairn cannot create the Problem.' };
+    const made = await createIssue({
+      project: { id: project.id }, issuetype: { id: type.id }, summary,
+      description: problemDescription(members.map((m) => m.key)),
+      ...(problemType ? {} : { labels: [PROBLEM_FALLBACK_LABEL] }),
+    });
+    problemKey = made.key;
+    created = true;
+  }
+
+  // Problem first, then links; each incident gets its rootCause only after its link exists.
+  const linked: string[] = [];
+  const failed: { key: string; error: string }[] = [];
+  const fresh: LoadedMember[] = [];
+  for (const m of members) {
+    if (m.stored?.rootCause === problemKey) { linked.push(m.key); continue; }
+    try {
+      await createLink(linkType.type.id, problemKey, m.key);
+    } catch (e) {
+      failed.push({ key: m.key, error: `link not created: ${errText(e)}` });
+      continue;
+    }
+    const value: StoredClassification = { ...(m.stored ?? { version: 1 }), rootCause: problemKey };
+    const saved = await saveStored(m.key, value);
+    if (!saved.ok) { failed.push({ key: m.key, error: `linked, but Cairn could not record the root cause: ${saved.error}` }); continue; }
+    linked.push(m.key);
+    fresh.push({ ...m, stored: value });
+  }
+  const now = nowISO();
+  await audit({
+    at: now, by: ctx.accountId, action: 'link_problem', issueKey: view.issueKey,
+    detail: `${created ? 'Created' : 'Used'} Problem ${problemKey}${created && !findProblemType(types) ? ` (a Task labelled ${PROBLEM_FALLBACK_LABEL})` : ''}; linked ${linked.join(', ') || 'none'}${failed.length ? `; failed: ${failed.map((f) => f.key).join(', ')}` : ''} (link type: ${linkType.type.name})`,
+  });
+  await rescore(problemKey, fresh);
+  return { ok: true, data: { view: (await loadPanel(ctx, fresh)).view, problemKey, created, linked, failed } };
+}));
+
+resolver.define('unlinkProblem', ({ context }) => guard<PanelView>(async () => {
+  const ctx = context as Ctx;
+  const { view, stored } = await loadPanel(ctx);
+  if (view.mode !== 'ready') return { ok: false, error: NOT_INCIDENT };
+  if (!view.canLinkProblem) return { ok: false, error: view.linkBlockedReason ?? 'You cannot change links here.' };
+  const rc = stored?.rootCause;
+  if (!stored || !rc) return { ok: false, error: 'This incident is not in a group.' };
+  // Link first: if removing it fails, nothing else changes.
+  const links = (await getIssueLinks(view.issueKey)).filter((l) => l.inwardIssue?.key === rc || l.outwardIssue?.key === rc);
+  for (const l of links) await deleteLink(l.id);
+  const { rootCause: _r, ...rest } = stored;
+  const saved = await saveStored(view.issueKey, rest);
+  if (!saved.ok) return { ok: false, error: `The link to ${rc} was removed, but ${saved.error}` };
+  await audit({ at: nowISO(), by: ctx.accountId ?? '', action: 'unlink_problem', issueKey: view.issueKey,
+    detail: `Removed ${view.issueKey} from the group under ${rc} (${links.length} link${links.length === 1 ? '' : 's'} removed)` });
+  try {
+    const { profile } = await loadProfile();
+    const remaining = (await loadGroupMembers(rc)).filter((m) => m.key !== view.issueKey);
+    await scoreAndSave(rc, remaining, profile, nowISO(), 'person');
+  } catch (e) {
+    console.error('cairn group rescore failed', errText(e));
+  }
+  return { ok: true, data: (await loadPanel(ctx)).view };
+}));
+
 // ---------------------------------------------------------------- project page
 
 export interface ProjectPageData {
@@ -224,6 +454,12 @@ export interface ProjectPageData {
     affectedServicesField?: string;
   };
   lastCheckRunAt?: string;
+  lastCheckSummary?: string;
+  groups: GroupView[];
+  groupsError?: string;
+  assessments: { month: string; text: string }[];
+  demo?: { projectKey: string; count: number; loadedAt: string };
+  canManageDemo: boolean;
 }
 
 const projectIdFrom = (ctx: Ctx): string => {
@@ -240,14 +476,37 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
     kvs.get(HEARTBEAT_KEY) as Promise<Heartbeat | undefined>,
   ]);
   const link = findProblemLinkType(links);
+  const canEditSpace = parsePermissions(projPerms, ['ADMINISTER_PROJECTS']).ADMINISTER_PROJECTS === true;
+  const isJsm = project.projectTypeKey === 'service_desk';
+  const now = nowISO();
+  let groupsError: string | undefined;
+  const [groupMap, assessmentPage, demo] = await Promise.all([
+    isJsm
+      ? loadAllGroups(`project = ${project.id}`, 'user').catch((e) => { groupsError = errText(e); return new Map<string, LoadedMember[]>(); })
+      : Promise.resolve(new Map<string, LoadedMember[]>()),
+    kvs.query().where('key', WhereConditions.beginsWith('assessments:')).limit(24).getMany<MonthlyAssessment>(),
+    kvs.get(KVS.demoCreated) as Promise<DemoCreated | undefined>,
+  ]);
+  const groups = await Promise.all([...groupMap.entries()].map(async ([rc, members]) => {
+    const occurred = Object.fromEntries(members.map((m) => [m.key, m.stored?.occurredAt ?? m.stored?.detectedAt]));
+    return groupView(assess(rc, members, profile, now), members.map((m) => ({ key: m.key, summary: m.summary })), occurred,
+      profile.timeZone, await loadGroupRecord(rc));
+  }));
+  const order = ['meets_8_2', 'insufficient', 'not_major', 'not_recurring', 'not_applicable'];
+  groups.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.rootCause.localeCompare(b.rootCause));
+  const assessments = assessmentPage.results
+    .map((r) => r.value)
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .slice(0, 12)
+    .map((a) => ({ month: a.month, text: assessmentText(a, profile.timeZone) }));
   return {
     projectKey: project.key,
     projectName: project.name,
-    isJsm: project.projectTypeKey === 'service_desk',
+    isJsm,
     profile,
     profileSaved: saved,
     canEditProfile: parsePermissions(globalPerms, ['ADMINISTER']).ADMINISTER === true,
-    canEditSpace: parsePermissions(projPerms, ['ADMINISTER_PROJECTS']).ADMINISTER_PROJECTS === true,
+    canEditSpace,
     workTypes: types.filter((t) => !t.subtask).map((t) => ({
       id: t.id, name: t.name,
       incident: isIncidentWorkType(t, settings.incidentWorkTypeIds),
@@ -261,6 +520,12 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
       affectedServicesField: findAffectedServicesField(fields)?.name,
     },
     lastCheckRunAt: heartbeat?.lastRunAt,
+    lastCheckSummary: heartbeat?.summary,
+    groups,
+    groupsError,
+    assessments,
+    demo: demo?.keys.length ? { projectKey: demo.projectKey, count: demo.keys.length, loadedAt: demo.loadedAt } : undefined,
+    canManageDemo: canEditSpace && isJsm,
   };
 }
 
@@ -296,6 +561,147 @@ resolver.define('saveSpaceSettings', ({ payload, context }) => guard<ProjectPage
   if (!r.ok) return { ok: false, error: `Cairn could not save the settings after two tries: ${r.error} Retry.` };
   await audit({ at: value.savedAt!, by: ctx.accountId ?? '', action: 'save_space_settings',
     detail: incidentWorkTypeIds ? `Incident work types in ${project.key}: ${incidentWorkTypeIds.join(', ')}` : `Default incident rule in ${project.key}` });
+  return { ok: true, data: await loadProjectPage(ctx) };
+}));
+
+// ---------------------------------------------------------------- project page: groups, monthly log, demo
+
+/** Re-score every group in this space now (a person's check). Writes the month's log entry if none exists yet. */
+resolver.define('checkGroups', ({ context }) => guard<ProjectPageData>(async () => {
+  const ctx = context as Ctx;
+  const project = await getProject(projectIdFrom(ctx));
+  if (project.projectTypeKey !== 'service_desk') return { ok: false, error: NOT_INCIDENT };
+  const { profile } = await loadProfile();
+  const now = nowISO();
+  const groups = await loadAllGroups(`project = ${project.id}`, 'user');
+  const scored: { record: GroupRecord; newly: boolean }[] = [];
+  for (const [rc, members] of groups) {
+    const r = await scoreAndSave(rc, members, profile, now, 'person');
+    if (r.record) scored.push({ record: r.record, newly: r.newly });
+  }
+  const month = monthKey(now, profile.timeZone);
+  if (!(await kvs.get(KVS.assessment(month)))) {
+    await kvs.set(KVS.assessment(month), monthlyAssessment(scored, now, profile.timeZone, 'person') as never);
+  }
+  await audit({ at: now, by: ctx.accountId ?? '', action: 'check_groups',
+    detail: `Checked ${scored.length} group${scored.length === 1 ? '' : 's'} in ${project.key}; meeting Art. 8(2): ${scored.filter((x) => x.record.status === 'meets_8_2').map((x) => x.record.rootCause).join(', ') || 'none'}` });
+  return { ok: true, data: await loadProjectPage(ctx) };
+}));
+
+const settledError = (r: PromiseSettledResult<unknown>) => (r.status === 'rejected' ? errText(r.reason) : '');
+
+resolver.define('loadDemo', ({ context }) => guard<ProjectPageData>(async () => {
+  const ctx = context as Ctx;
+  const project = await getProject(projectIdFrom(ctx));
+  if (project.projectTypeKey !== 'service_desk') return { ok: false, error: 'Load the demo in a Jira Service Management space.' };
+  const perms = parsePermissions(await getProjectPermissions(project.key, ['ADMINISTER_PROJECTS', 'CREATE_ISSUES', 'LINK_ISSUES', 'EDIT_ISSUES']),
+    ['ADMINISTER_PROJECTS', 'CREATE_ISSUES', 'LINK_ISSUES', 'EDIT_ISSUES']);
+  if (!perms.ADMINISTER_PROJECTS) return { ok: false, error: 'Only an admin of this space can load the demo scenario.' };
+  if (!perms.CREATE_ISSUES || !perms.LINK_ISSUES || !perms.EDIT_ISSUES) {
+    return { ok: false, error: 'Loading the demo needs permission to create, link and edit work items in this space.' };
+  }
+  const existing = (await kvs.get(KVS.demoCreated)) as DemoCreated | undefined;
+  if (existing?.keys.length) {
+    return { ok: false, error: `Demo data is already loaded in ${existing.projectKey} (${existing.keys.length} work items). Remove it first.` };
+  }
+  const [types, settings, links, { profile }] = await Promise.all([
+    getProjectWorkTypes(project.id), loadSpaceSettings(project.id), getLinkTypes(), loadProfile(),
+  ]);
+  const incidentType = types.find((t) => isIncidentWorkType(t, settings.incidentWorkTypeIds));
+  if (!incidentType) return { ok: false, error: 'This space has no incident work type. Choose one under "Incident work types" first.' };
+  const problemType = findProblemType(types);
+  const taskType = problemType ? undefined : types.find((t) => !t.subtask && baseName(t.name).toLowerCase() === 'task');
+  const pType = problemType ?? taskType;
+  if (!pType) return { ok: false, error: 'This space has neither a Problem nor a Task work type for the demo Problems.' };
+  const linkType = findProblemLinkType(links).type;
+  if (!linkType) return { ok: false, error: 'This site has no "Problem/Incident" or "Relates" link type.' };
+
+  const now = nowISO();
+  const record: DemoCreated = { projectKey: project.key, keys: [], problems: {}, groupKeys: [], loadedAt: now, loadedBy: ctx.accountId ?? '' };
+  const save = () => kvs.set(KVS.demoCreated, record as never);
+  const fail = async (what: string) => {
+    await save();
+    return { ok: false as const, error: `${what} What was created is recorded; "Remove demo data" deletes exactly that.` };
+  };
+
+  // 1. The two Problems.
+  const problems = await Promise.allSettled((['A', 'B'] as const).map((g) => createIssue(demoProblemFields(g, project.id, pType.id, !problemType))));
+  problems.forEach((r, i) => { if (r.status === 'fulfilled') { record.keys.push(r.value.key); record.problems[i === 0 ? 'A' : 'B'] = r.value.key; } });
+  if (problems.some((r) => r.status === 'rejected')) return fail(`Cairn could not create the demo Problems: ${problems.map(settledError).filter(Boolean)[0]}`);
+  await save();
+
+  // 2. The incidents.
+  const made = await Promise.allSettled(DEMO_INCIDENTS.map((d) => createIssue(demoIncidentFields(d, project.id, incidentType.id))));
+  const incidents: { d: (typeof DEMO_INCIDENTS)[number]; key: string }[] = [];
+  made.forEach((r, i) => { if (r.status === 'fulfilled') { record.keys.push(r.value.key); incidents.push({ d: DEMO_INCIDENTS[i], key: r.value.key }); } });
+  if (made.some((r) => r.status === 'rejected')) return fail(`Cairn could not create every demo incident: ${made.map(settledError).filter(Boolean)[0]}`);
+  await save();
+
+  // 3. Each incident's classification, then its link to the Problem.
+  const wrote = await Promise.allSettled(incidents.map(async ({ d, key }) => {
+    const value = demoClassification(d, record.problems);
+    const saved = await saveStored(key, value);
+    if (!saved.ok) throw new Error(saved.error);
+    if (value.rootCause) await createLink(linkType.id, value.rootCause, key);
+    return { key, value };
+  }));
+  if (wrote.some((r) => r.status === 'rejected')) return fail(`Cairn could not finish the demo incidents: ${wrote.map(settledError).filter(Boolean)[0]}`);
+
+  // 4. Score both groups. Group A was first found meeting Art. 8(2) on 1 Dec 2026 in the scenario (READING R-07).
+  const members = wrote.map((r) => (r as PromiseFulfilledResult<{ key: string; value: StoredClassification }>).value);
+  for (const g of ['A', 'B'] as const) {
+    const rc = record.problems[g]!;
+    const groupMembers = members.filter((m) => m.value.rootCause === rc)
+      .map((m) => ({ key: m.key, summary: incidents.find((x) => x.key === m.key)!.d.summary, projectKey: project.key, stored: m.value }));
+    const scored = await scoreAndSave(rc, groupMembers, profile, now, 'person');
+    if (scored.record) {
+      const demoRecord: GroupRecord = { ...scored.record, demo: true };
+      if (g === 'A' && scored.record.status === 'meets_8_2') {
+        demoRecord.awareAt = demoGroupAwareAt(now);
+        demoRecord.awareBy = 'scheduled_check';
+      }
+      await kvs.set(KVS.group(rc), demoRecord as never);
+      record.groupKeys.push(rc);
+    }
+  }
+  // 5. The scenario's monthly log entry, only if that month has no real entry.
+  const month = monthKey(DEMO_GROUP_A_AWARE_AT, profile.timeZone);
+  if (!(await kvs.get(KVS.assessment(month)))) {
+    const recs = await Promise.all(record.groupKeys.map((k) => loadGroupRecord(k)));
+    const entry = monthlyAssessment(recs.filter((r): r is GroupRecord => !!r).map((r) => ({ record: r, newly: r.status === 'meets_8_2' })),
+      demoGroupAwareAt(now), profile.timeZone, 'scheduled_check');
+    await kvs.set(KVS.assessment(month), { ...entry, demo: true } as never);
+    record.assessmentMonth = month;
+  }
+  await save();
+  await audit({ at: now, by: ctx.accountId ?? '', action: 'load_demo', detail: `Loaded the demo scenario in ${project.key}: ${record.keys.join(', ')}` });
+  return { ok: true, data: await loadProjectPage(ctx) };
+}));
+
+resolver.define('removeDemo', ({ context }) => guard<ProjectPageData>(async () => {
+  const ctx = context as Ctx;
+  const record = (await kvs.get(KVS.demoCreated)) as DemoCreated | undefined;
+  if (!record?.keys.length) return { ok: false, error: 'There is no demo data to remove.' };
+  const perms = parsePermissions(await getProjectPermissions(record.projectKey, ['ADMINISTER_PROJECTS']), ['ADMINISTER_PROJECTS']);
+  if (!perms.ADMINISTER_PROJECTS) return { ok: false, error: `Only an admin of ${record.projectKey} can remove the demo data.` };
+  // Exactly the keys the loader recorded, and nothing else (SPEC 12). Already-deleted items count as removed.
+  const results = await Promise.allSettled(record.keys.map(async (k) => {
+    try { await deleteIssue(k); } catch (e) { if (!(e instanceof JiraError && e.status === 404)) throw e; }
+  }));
+  const failed = record.keys.filter((_, i) => results[i].status === 'rejected');
+  for (const g of record.groupKeys) await kvs.delete(KVS.group(g));
+  if (record.assessmentMonth) {
+    const a = (await kvs.get(KVS.assessment(record.assessmentMonth))) as MonthlyAssessment | undefined;
+    if (a?.demo) await kvs.delete(KVS.assessment(record.assessmentMonth));
+  }
+  if (failed.length) await kvs.set(KVS.demoCreated, { ...record, keys: failed, groupKeys: [], assessmentMonth: undefined } as never);
+  else await kvs.delete(KVS.demoCreated);
+  await audit({ at: nowISO(), by: ctx.accountId ?? '', action: 'remove_demo',
+    detail: `Removed demo data from ${record.projectKey}: ${record.keys.filter((k) => !failed.includes(k)).join(', ')}${failed.length ? `; could not delete ${failed.join(', ')}` : ''}` });
+  if (failed.length) {
+    const why = settledError(results.find((r) => r.status === 'rejected')!);
+    return { ok: false, error: `Cairn could not delete ${failed.join(', ')}: ${why} Check that you may delete work items, then retry.` };
+  }
   return { ok: true, data: await loadProjectPage(ctx) };
 }));
 

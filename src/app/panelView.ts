@@ -6,6 +6,7 @@ import {
   type Clock, type Profile, type ThresholdResult, type Verdict, type VerdictKind,
 } from '../rules';
 import { isoToLocal, toFormValues, type FormValues, type LocalDateTime } from './form';
+import type { GroupView } from './groups';
 import { inputLabel } from './labels';
 import type { StoredClassification } from './model';
 import { draftClassification, type IssueFieldsForPrefill, type ServiceInfo } from './prefill';
@@ -90,6 +91,12 @@ export interface PanelView {
   classifiedLabel?: string;
   clocks?: ClockView[];
   readings: ReadingNote[];
+  /** The recurring-incident group this incident is linked into, if any (SPEC 7.3). */
+  group?: GroupView;
+  rootCause?: string;
+  /** "Link under one Problem" needs create, link and edit permissions (SPEC 8.2). */
+  canLinkProblem: boolean;
+  linkBlockedReason?: string;
 }
 
 export interface PanelInputs {
@@ -105,6 +112,15 @@ export interface PanelInputs {
   canEdit: boolean;
   service: ServiceInfo;
   now: string;
+  group?: GroupView;
+  canCreate?: boolean;
+  canLink?: boolean;
+}
+
+/** SPEC 8.2: without CREATE_ISSUES or LINK_ISSUES the Problem button is disabled, with the reason shown. */
+export function linkBlocked(canEdit: boolean, canCreate: boolean, canLink: boolean): string | undefined {
+  const missing = [!canCreate && 'create work items', !canLink && 'link work items', !canEdit && 'edit work items'].filter(Boolean);
+  return missing.length ? `You need permission to ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')} in this space.` : undefined;
 }
 
 export const HEADLINES: Record<VerdictKind, string> = {
@@ -223,10 +239,11 @@ export function buildPanelView(i: PanelInputs): PanelView {
   const form = toFormValues(draft, zone);
   const nowLocal = isoToLocal(i.now, zone);
   if (i.mode !== 'ready') {
-    return { ...base, hasStored: false, form, fromJira: [], canConfirm: false, canOverride: false, nowLocal, readings: [] };
+    return { ...base, hasStored: false, form, fromJira: [], canConfirm: false, canOverride: false, nowLocal, readings: [], canLinkProblem: false };
   }
 
   const readings = new Set<string>(['R-11', 'R-14']);
+  const linkBlockedReason = linkBlocked(i.canEdit, i.canCreate ?? false, i.canLink ?? false);
   let verdict: VerdictView | undefined;
   let confirmation: ConfirmationView | undefined;
   let clocks: ClockView[] | undefined;
@@ -278,5 +295,9 @@ export function buildPanelView(i: PanelInputs): PanelView {
     classifiedLabel: confirmation?.atLabel,
     clocks,
     readings: readingNotes(readings),
+    group: i.group,
+    rootCause: i.stored?.rootCause,
+    canLinkProblem: !linkBlockedReason,
+    linkBlockedReason,
   };
 }

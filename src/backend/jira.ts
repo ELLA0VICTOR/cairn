@@ -1,4 +1,5 @@
-// Jira REST calls, always as the signed-in user, so Jira's own permissions apply to every read and write.
+// Jira REST calls. Everything a person triggers runs as that person (api.asUser), so Jira's own permissions apply
+// to every read and write. Only the daily scheduled check, which has no user, reads and scores as the app.
 import api, { route } from '@forge/api';
 import type { FieldInfo, LinkTypeInfo, WorkTypeInfo } from '../app/workTypes';
 import { PROPERTY_KEY } from '../app/model';
@@ -25,8 +26,11 @@ const friendly = (status: number, body: string): string => {
   return `Jira refused the request (HTTP ${status})${detail ? `: ${detail}` : '.'}`;
 };
 
-async function call<T>(r: Route, init?: { method?: string; body?: unknown }): Promise<T> {
-  const res = await api.asUser().requestJira(r, {
+export type Actor = 'user' | 'app';
+
+async function call<T>(r: Route, init?: { method?: string; body?: unknown }, as: Actor = 'user'): Promise<T> {
+  const client = as === 'app' ? api.asApp() : api.asUser();
+  const res = await client.requestJira(r, {
     method: init?.method ?? 'GET',
     headers: { Accept: 'application/json', ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
@@ -50,6 +54,52 @@ export interface IssueJson {
 
 export const getIssue = (key: string, fields: string[]) =>
   call<IssueJson>(route`/rest/api/3/issue/${key}?fields=${fields.join(',')}`);
+
+export interface SearchIssue extends IssueJson {
+  id: string;
+  properties?: Record<string, unknown>;
+}
+
+/** Enhanced JQL search (POST /rest/api/3/search/jql), following nextPageToken up to `limit` issues. */
+export async function searchJql(
+  jql: string, fields: string[], opts: { properties?: string[]; limit?: number; as?: Actor } = {},
+): Promise<SearchIssue[]> {
+  const limit = opts.limit ?? 200;
+  const out: SearchIssue[] = [];
+  let nextPageToken: string | undefined;
+  do {
+    const page = await call<{ issues?: SearchIssue[]; nextPageToken?: string; isLast?: boolean }>(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      body: { jql, fields, properties: opts.properties ?? [], maxResults: Math.min(100, limit - out.length), ...(nextPageToken ? { nextPageToken } : {}) },
+    }, opts.as);
+    out.push(...(page.issues ?? []));
+    nextPageToken = page.isLast === false || page.nextPageToken ? page.nextPageToken : undefined;
+  } while (nextPageToken && out.length < limit);
+  return out.slice(0, limit);
+}
+
+export const createIssue = (fields: Record<string, unknown>) =>
+  call<{ id: string; key: string }>(route`/rest/api/3/issue`, { method: 'POST', body: { fields } });
+
+export const deleteIssue = (key: string) => call<void>(route`/rest/api/3/issue/${key}`, { method: 'DELETE' });
+
+/** For the Problem/Incident type (outward "causes", inward "is caused by"): inward = the Problem, outward = the incident. */
+export const createLink = (typeId: string, inwardKey: string, outwardKey: string) =>
+  call<void>(route`/rest/api/3/issueLink`, {
+    method: 'POST', body: { type: { id: typeId }, inwardIssue: { key: inwardKey }, outwardIssue: { key: outwardKey } },
+  });
+
+export interface IssueLinkJson {
+  id: string;
+  type?: { id?: string; name?: string };
+  inwardIssue?: { key: string };
+  outwardIssue?: { key: string };
+}
+
+export const getIssueLinks = (key: string) =>
+  call<{ fields: { issuelinks?: IssueLinkJson[] } }>(route`/rest/api/3/issue/${key}?fields=issuelinks`).then((r) => r.fields.issuelinks ?? []);
+
+export const deleteLink = (linkId: string) => call<void>(route`/rest/api/3/issueLink/${linkId}`, { method: 'DELETE' });
 
 export const getFields = () => call<FieldInfo[]>(route`/rest/api/3/field`);
 
