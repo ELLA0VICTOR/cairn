@@ -63,8 +63,8 @@ Theme fit ("Build with context"): Cairn uses the context already in Jira: linked
   - `function` and `resolver` entries for each
 - Scopes (minimum): `read:jira-work`, `write:jira-work`, `storage:app`. Add `read:jira-user` only if display names are needed and not returned already. No egress to outside hosts: Cairn makes no external calls at all. That keeps the security review simple and the "Runs on Atlassian" story clean.
 - Data placement:
-  - Per incident: issue property `cairn` (JSON, Section 6.2). The data travels with the work item and is visible to JQL through the entity property index.
-  - App-wide: KVS keys `profile`, `holidays`, `settings:{projectId}` (incident work types chosen for a space; added in Phase 2), `groups:{groupId}`, `assessments:{yyyy-mm}`, `demo:created` (list of demo issue keys), `audit:{id}`, `accounts:{accountId}` (where each stored account ID appears, for account-closure erasure; added in Phase 3), `privacy:lastRun`. Forge KVS keys may contain only letters, digits, spaces and `: . _ - #` (no `/`); confirmed in Phase 0.
+  - Per incident: issue property `cairn` (JSON, Section 6.2), with no account IDs (Phase 4). The data travels with the work item and is visible to JQL through the entity property index (aliases `cairnRootCause`, and `cairnVersion` added in Phase 4).
+  - App-wide: KVS keys `profile`, `holidays`, `settings:{projectId}` (incident work types chosen for a space; added in Phase 2), `groups:{groupId}`, `assessments:{yyyy-mm}`, `demo:created` (list of demo issue keys), `audit:{id}`, `accounts:{accountId}` (where each stored account ID appears, for account-closure erasure; added in Phase 3), `privacy:lastRun`, `people:{issueId}` (Phase 4: the account IDs of a classification, `classifiedBy` and `updatedBy`, kept out of the issue property so it holds no personal data; merged in on read, moved out of older properties on read and by the daily check). Forge KVS keys may contain only letters, digits, spaces and `: . _ - #` (no `/`); confirmed in Phase 0.
 
 ## 6. Data model
 
@@ -109,7 +109,9 @@ cairnVerdict?: 'major'|'not_major'|'insufficient'  // Cairn's verdict when a per
 overrideReason?: string       // required when the confirmed verdict differs from Cairn's; shown as "Confirmed by [name] against Cairn's reading: [reason]"
 initialMarkedAt?: ISO   intermediateMarkedAt?: ISO[]   finalMarkedAt?: ISO   // when "Mark as sent" was pressed; *SubmittedAt is the entered sent time (default now, never future, never before classification) and the clocks run from it
 updatedAt?: ISO   updatedBy?: accountId
+// Phase 4: classifiedBy and updatedBy are stored in KVS people:{issueId}, not in the property.
 ```
+Phase 4: a space admin can delete Cairn's data from one work item (panel, audited; refused while the incident is in a group).
 Incident work types (Phase 2): an admin picks them per space in Settings. Default: any work type whose name contains "incident", except names containing "post-incident" (the Forge demo site has "[System] Post-incident review"). Jira's "[System] " name prefix is ignored when looking up the Problem work type.
 Pre-fill: `occurredAt` and `awareAt` default to the issue `created`; `resolvedAt` to `resolutiondate`. Affected service from the JSM "Affected services" field if present **[VERIFY field id]**, otherwise components. Every pre-filled value is editable and marked "from Jira".
 
@@ -122,6 +124,8 @@ awareAt?: ISO                     // [READING] first scheduled or manual check t
 classifiedAt?: ISO  classifiedBy?: accountId
 initialSubmittedAt?: ISO   intermediateSubmittedAt: ISO[]   finalSubmittedAt?: ISO
 ```
+As built in Phase 4: the group record also holds `verdict`, `cairnVerdict`, `overrideReason` and the `*MarkedAt` fields, with the same confirm, override, withdraw and "Mark as sent" rules as a single incident (Section 6.2). Confirm and clocks are on the project page group card (EDIT_ISSUES in the space); the panel shows the group verdict and clock status read only. Confirming a group as major with no `awareAt` yet sets it to that moment (R-07). `status` is the engine status (`meets_8_2`, `not_major`, `insufficient`, `not_recurring`, `not_applicable`); a person's decision survives re-scoring. `classifiedBy` is erased on account closure.
+Holidays (KVS `holidays`): a sorted list of YYYY-MM-DD dates, edited by a Jira admin under the entity profile, audited.
 
 ## 7. Rules engine (pure TypeScript, no Forge imports)
 
