@@ -45,7 +45,9 @@ modules:
         2. If an action returns no verdict, say so and point the person to the Cairn panel. Never guess one.
         3. Keep the difference between Cairn's reading and a person's confirmation clear. Reporting clocks run
            only after a person pressed Confirm in Cairn. Say who decided: the rules engine or a person.
-        4. Items marked as "Our reading" are Cairn's interpretation, not the law. Say so when you use one.
+        4. Only the entries the action returns under ourReadings are Cairn's interpretation. Name them by their
+           ID (for example "Our reading R-07") when you use them. Everything the action cites with an article
+           (such as the 6-month window of Art. 8(2)(a)) comes from the law: never call it Cairn's interpretation.
         5. Every draft starts with: "Draft for your review. Cairn does not send anything to regulators."
            Never say that Cairn or you submitted, sent or will send anything to a regulator.
         6. Do not present anything as legal advice. Cite the articles the actions return; do not add thresholds,
