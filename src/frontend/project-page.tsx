@@ -173,7 +173,7 @@ const HolidaysForm = ({ data, onSaved }: { data: ProjectPageData; onSaved: (d: P
           <Label labelFor="holiday-add">Add a date</Label>
           <Inline space="space.100" alignBlock="center">
             <Box xcss={{ width: '180px' }}>
-              <DatePicker id="holiday-add" value={pick || undefined} dateFormat="DD MMM YYYY" weekStartDay={1} placeholder="Pick a date"
+              <DatePicker key={`holiday-add-${list.join()}`} id="holiday-add" value={pick || undefined} dateFormat="DD MMM YYYY" weekStartDay={1} placeholder="Pick a date"
                 onChange={(d) => setPick(d ?? '')} />
             </Box>
             <Button isDisabled={!pick} onClick={add}>Add</Button>

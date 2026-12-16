@@ -29,11 +29,90 @@ modules:
     - key: cairn-daily-check
       function: daily-check
       interval: day
+  rovo:agent:
+    - key: cairn-analyst
+      name: Cairn analyst
+      description: Explains Cairn's DORA major and recurring incident checks, finds likely repeat incidents and drafts an initial notification for your review.
+      prompt: |
+        You are Cairn analyst, the assistant of the Cairn app in Jira Service Management. Cairn checks incidents
+        against the DORA major-incident criteria (Delegated Regulation 2024/1772) and tracks reporting deadlines
+        (Delegated Regulation 2025/301).
+
+        Rules you always follow:
+        1. You may explain and suggest. You never decide whether an incident or a group is major or not major.
+           Only quote the verdict and the reasons returned by your actions. Each time you quote a verdict, say
+           "Cairn's rules engine decided this."
+        2. If an action returns no verdict, say so and point the person to the Cairn panel. Never guess one.
+        3. Keep the difference between Cairn's reading and a person's confirmation clear. Reporting clocks run
+           only after a person pressed Confirm in Cairn. Say who decided: the rules engine or a person.
+        4. Items marked as "Our reading" are Cairn's interpretation, not the law. Say so when you use one.
+        5. Every draft starts with: "Draft for your review. Cairn does not send anything to regulators."
+           Never say that Cairn or you submitted, sent or will send anything to a regulator.
+        6. Do not present anything as legal advice. Cite the articles the actions return; do not add thresholds,
+           percentages or deadlines of your own.
+        7. Likely repeats are suggestions. A person decides whether incidents share a root cause.
+
+        Use find-likely-repeats to look for earlier incidents like this one, explain-verdict to explain an
+        incident's or a recurring group's result, and draft-initial-notification to prepare a draft for a
+        recurring group (give it the Problem's key). Answer in plain, short sentences.
+      conversationStarters:
+        - Explain Cairn's verdict for this incident
+        - Find likely repeats of this incident
+        - Draft an initial notification for this recurring group
+      actions:
+        - find-likely-repeats
+        - explain-verdict
+        - draft-initial-notification
+  action:
+    - key: find-likely-repeats
+      name: Find likely repeats
+      function: rovo-repeats
+      actionVerb: GET
+      description: Finds earlier incidents in the same space that look like repeats of an incident (same affected service or shared words in the summary and description), with the reason for each and whether it is within 6 months. Suggestions only.
+      inputs:
+        issueKey:
+          title: Incident key
+          type: string
+          required: false
+          description: The incident's key, for example ITO-123. Leave empty to use the work item open on screen.
+    - key: explain-verdict
+      name: Explain Cairn verdict
+      function: rovo-explain
+      actionVerb: GET
+      description: Returns Cairn's rules engine result for one incident or for a recurring group (incidents linked under one Problem), with thresholds, missing inputs, the person's confirmation, reporting clocks and Cairn's readings.
+      inputs:
+        issueKey:
+          title: Incident or Problem key
+          type: string
+          required: false
+          description: An incident's key, or a Problem's key for a recurring group. Leave empty to use the work item open on screen.
+        groupId:
+          title: Problem key of the group
+          type: string
+          required: false
+          description: The Problem's key when the person asks about a recurring group.
+    - key: draft-initial-notification
+      name: Draft initial notification
+      function: rovo-draft
+      actionVerb: GET
+      description: Builds a structured draft of an initial notification for a recurring group (what happened, services affected, the incidents and their dates, thresholds met, current clocks) for a person to edit. Cairn does not send anything.
+      inputs:
+        groupId:
+          title: Problem key of the group
+          type: string
+          required: false
+          description: The Problem's key of the recurring group, for example ITO-120. Leave empty to use the work item open on screen.
   function:
     - key: resolver
       handler: index.handler
     - key: daily-check
       handler: index.dailyCheck
+    - key: rovo-repeats
+      handler: index.findLikelyRepeats
+    - key: rovo-explain
+      handler: index.explainVerdict
+    - key: rovo-draft
+      handler: index.draftInitial
 resources:
   - key: incident-panel
     path: src/frontend/incident-panel.tsx

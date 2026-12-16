@@ -281,8 +281,9 @@ export interface RepeatsData {
 const incidentJql = (projectId: string, typeIds: string[]) =>
   `project = ${projectId}${typeIds.length ? ` AND issuetype in (${typeIds.join(',')})` : ''}`;
 
-resolver.define('getRepeats', ({ context }) => guard<RepeatsData>(async () => {
-  const ctx = context as Ctx;
+resolver.define('getRepeats', ({ context }) => guard<RepeatsData>(() => loadRepeats(context as Ctx)));
+
+async function loadRepeats(ctx: Ctx): Promise<Reply<RepeatsData>> {
   const { view, stored, issue, incidentTypeIds } = await loadPanel(ctx);
   if (view.mode !== 'ready') return { ok: false, error: NOT_INCIDENT };
   const project = issue.fields.project!;
@@ -323,7 +324,7 @@ resolver.define('getRepeats', ({ context }) => guard<RepeatsData>(async () => {
       linkFallback: link.fallback,
     },
   };
-}));
+}
 
 export interface LinkOutcome {
   view: PanelView;
@@ -830,3 +831,37 @@ resolver.define('removeDemo', ({ context }) => guard<ProjectPageData>(async () =
 }));
 
 export const handler = resolver.getDefinitions();
+
+// ---------------------------------------------------------------- read-only loaders for the Rovo agent (src/rovo.ts)
+// They run as the asking user, so Jira permissions apply as usual. Nothing here writes.
+
+const issueCtx = (issueKey: string, accountId?: string): Ctx => ({ accountId, extension: { issue: { key: issueKey } } });
+
+export async function panelForIssue(issueKey: string, accountId?: string): Promise<PanelView> {
+  return (await loadPanel(issueCtx(issueKey, accountId))).view;
+}
+
+export async function repeatsForIssue(issueKey: string, accountId?: string): Promise<Reply<RepeatsData>> {
+  return loadRepeats(issueCtx(issueKey, accountId));
+}
+
+/** A recurring group as the project page shows it, read only, plus each member's affected services. */
+export async function groupForAgent(rootCause: string): Promise<{ group: GroupView; zone: string; services: Record<string, string[]> } | undefined> {
+  if (!ISSUE_KEY.test(rootCause)) return undefined;
+  const [{ profile }, holidays, members, record, allFields] = await Promise.all([
+    loadProfile(), loadHolidays(), loadGroupMembers(rootCause), loadGroupRecord(rootCause), getFields(),
+  ]);
+  if (members.length === 0) return undefined;
+  const now = nowISO();
+  const result = assess(rootCause, members, profile, now);
+  const occurred = Object.fromEntries(members.map((m) => [m.key, m.stored?.occurredAt ?? m.stored?.detectedAt]));
+  const decision = decisionView(record ?? {}, groupKind(result.status), profile, holidays, now, false);
+  const group = groupView(result, members.map((m) => ({ key: m.key, summary: m.summary })), occurred, profile.timeZone, record, decision);
+  const servicesField = findAffectedServicesField(allFields);
+  const services: Record<string, string[]> = {};
+  await Promise.all(members.map(async (m) => {
+    const i = await getIssue(m.key, ['components', ...(servicesField ? [servicesField.id] : [])]);
+    services[m.key] = affectedService(i.fields, servicesField?.id).names;
+  }));
+  return { group, zone: profile.timeZone, services };
+}
