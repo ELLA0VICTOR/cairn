@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Checkbox, ErrorMessage, Heading, HelperMessage, Inline, Label, LoadingButton, Lozenge, RadioGroup,
+  Box, Button, Checkbox, ErrorMessage, Link, User, Heading, HelperMessage, Inline, Label, LoadingButton, Lozenge, RadioGroup,
   SectionMessage, Select, Spinner, Stack, Text,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -259,6 +259,29 @@ const DemoControls = ({ data, busy, run }: { data: ProjectPageData; busy: string
   </Stack>
 );
 
+const AuditLog = ({ data }: { data: ProjectPageData }) => {
+  const [open, setOpen] = useState(false);
+  if (!data.audit) return null;
+  return (
+    <Stack space="space.150">
+      <Heading size="small">Audit log</Heading>
+      <Text size="small">Who did what in Cairn, newest first (the latest 30 entries for this space). Visible to space and Jira admins.</Text>
+      <Inline><Button appearance="subtle" onClick={() => setOpen(!open)}>{open ? 'Hide audit log' : `Show audit log (${data.audit.length})`}</Button></Inline>
+      {open && (data.audit.length === 0 ? <Text>No entries yet.</Text> : data.audit.map((e, i) => (
+        <Stack key={`${e.at}-${i}`} space="space.025">
+          <Inline space="space.075" alignBlock="center">
+            <Text weight="medium">{e.action}</Text>
+            {e.issueKey && <Link href={`/browse/${e.issueKey}`}>{e.issueKey}</Link>}
+            <Text size="small">{e.atLabel}</Text>
+            {e.by ? <User accountId={e.by} /> : <Text size="small">a person</Text>}
+          </Inline>
+          <Text size="small">{e.detail}</Text>
+        </Stack>
+      )))}
+    </Stack>
+  );
+};
+
 const App = () => {
   const [data, setData] = useState<ProjectPageData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -304,6 +327,7 @@ const App = () => {
       {data.isJsm && <GroupsSection data={data} busy={busy} run={run} />}
       {data.isJsm && <MonthlyLog data={data} />}
       {data.canManageDemo && <DemoControls data={data} busy={busy} run={run} />}
+      <AuditLog data={data} />
       <ProfileForm data={data} onSaved={setData} />
       {data.isJsm && <WorkTypesForm data={data} onSaved={setData} />}
       {data.isJsm && <SpaceCheck data={data} />}

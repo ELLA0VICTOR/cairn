@@ -15,6 +15,8 @@ export const KVS = {
   group: (rootCause: string) => `groups:${rootCause}`,
   assessment: (month: string) => `assessments:${month}`,
   demoCreated: 'demo:created',
+  account: (accountId: string) => `accounts:${accountId}`,
+  privacyLastRun: 'privacy:lastRun',
 } as const;
 
 /** Issue property `cairn` (SPEC 6.2) plus what a person records after confirming. */

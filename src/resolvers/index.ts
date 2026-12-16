@@ -31,7 +31,7 @@ import {
   deleteIssue, getProject, getProjectPermissions, getProjectWorkTypes, getProperty, searchJql, setProperty, type IssueJson,
 } from '../backend/jira';
 import { assess, loadAllGroups, loadGroupMembers, loadGroupRecord, scoreAndSave, type LoadedMember } from '../backend/groups';
-import { addAudit, loadHolidays, loadProfile, loadSpaceSettings, setVerified } from '../backend/store';
+import { addAudit, loadHolidays, loadProfile, loadSpaceSettings, queryAll, setVerified } from '../backend/store';
 import { HEARTBEAT_KEY, type Heartbeat } from '../phase0';
 
 export type Reply<T> = { ok: true; data: T } | { ok: false; error: string; fieldErrors?: Record<string, string> };
@@ -460,6 +460,27 @@ export interface ProjectPageData {
   assessments: { month: string; text: string }[];
   demo?: { projectKey: string; count: number; loadedAt: string };
   canManageDemo: boolean;
+  /** Latest audit entries for this space and site-wide settings; only for space and Jira admins. */
+  audit?: { at: string; atLabel: string; by: string; action: string; issueKey?: string; detail: string }[];
+}
+
+const ACTION_LABELS: Record<AuditEntry['action'], string> = {
+  save_inputs: 'Saved inputs', confirm: 'Confirmed verdict', withdraw: 'Withdrew confirmation',
+  mark_submitted: 'Marked report as sent', undo_submitted: 'Undid "sent" mark', save_profile: 'Saved entity profile',
+  save_space_settings: 'Saved incident work types', link_problem: 'Linked under a Problem', unlink_problem: 'Removed from group',
+  load_demo: 'Loaded demo', remove_demo: 'Removed demo', check_groups: 'Checked groups',
+};
+const SITE_WIDE: AuditEntry['action'][] = ['save_profile'];
+
+async function loadAudit(projectKey: string, zone: string): Promise<ProjectPageData['audit']> {
+  const entries = (await queryAll<AuditEntry>('audit:')).map((r) => r.value)
+    .filter((e) => (e.issueKey ? e.issueKey.startsWith(`${projectKey}-`) : SITE_WIDE.includes(e.action) || e.detail.includes(projectKey)))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 30);
+  return entries.map((e) => ({
+    at: e.at, atLabel: formatInZone(e.at, zone) ?? e.at, by: e.by, action: ACTION_LABELS[e.action] ?? e.action,
+    issueKey: e.issueKey, detail: e.detail,
+  }));
 }
 
 const projectIdFrom = (ctx: Ctx): string => {
@@ -480,12 +501,14 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
   const isJsm = project.projectTypeKey === 'service_desk';
   const now = nowISO();
   let groupsError: string | undefined;
-  const [groupMap, assessmentPage, demo] = await Promise.all([
+  const canSeeAudit = canEditSpace || parsePermissions(globalPerms, ['ADMINISTER']).ADMINISTER === true;
+  const [groupMap, assessmentPage, demo, auditList] = await Promise.all([
     isJsm
       ? loadAllGroups(`project = ${project.id}`, 'user').catch((e) => { groupsError = errText(e); return new Map<string, LoadedMember[]>(); })
       : Promise.resolve(new Map<string, LoadedMember[]>()),
     kvs.query().where('key', WhereConditions.beginsWith('assessments:')).limit(24).getMany<MonthlyAssessment>(),
     kvs.get(KVS.demoCreated) as Promise<DemoCreated | undefined>,
+    canSeeAudit ? loadAudit(project.key, profile.timeZone).catch(() => undefined) : Promise.resolve(undefined),
   ]);
   const groups = await Promise.all([...groupMap.entries()].map(async ([rc, members]) => {
     const occurred = Object.fromEntries(members.map((m) => [m.key, m.stored?.occurredAt ?? m.stored?.detectedAt]));
@@ -526,6 +549,7 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
     assessments,
     demo: demo?.keys.length ? { projectKey: demo.projectKey, count: demo.keys.length, loadedAt: demo.loadedAt } : undefined,
     canManageDemo: canEditSpace && isJsm,
+    audit: auditList,
   };
 }
 

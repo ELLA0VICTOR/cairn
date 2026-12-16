@@ -1,11 +1,12 @@
 // Scheduled trigger (interval: day), SPEC 4 item 3: re-scores every recurring-incident group, records when a
 // group is first found meeting Art. 8(2) (READING R-07), and writes the monthly log entry on the first run of
-// each calendar month. It runs as the app (there is no user), reads only, and never classifies or starts a
-// clock: a person still confirms.
+// each calendar month. It runs as the app (there is no user) and never classifies or starts a clock: a person
+// still confirms. Once per 7-day cycle it also reports stored account IDs and erases closed accounts.
 import { kvs } from '@forge/kvs';
 import { monthKey, monthlyAssessment, type MonthlyAssessment } from './app/groups';
 import { KVS } from './app/model';
 import { loadAllGroups, scoreAndSave } from './backend/groups';
+import { runPrivacyCycle } from './backend/privacy';
 import { loadProfile } from './backend/store';
 import { HEARTBEAT_KEY, type Heartbeat } from './phase0';
 
@@ -41,6 +42,12 @@ export const dailyCheck = async (): Promise<void> => {
   } catch (e) {
     summary = `failed: ${e instanceof Error ? e.message : String(e)}`;
     console.error('cairn-daily-check failed', summary);
+  }
+  try {
+    summary += `; ${await runPrivacyCycle(now)}`;
+  } catch (e) {
+    summary += '; privacy report failed, retried tomorrow';
+    console.error('cairn privacy report failed', e instanceof Error ? e.message : e);
   }
   const next: Heartbeat = { lastRunAt: now, runCount: (previous?.runCount ?? 0) + 1, summary };
   await kvs.set(HEARTBEAT_KEY, next as never);

@@ -103,9 +103,9 @@ export const deleteLink = (linkId: string) => call<void>(route`/rest/api/3/issue
 
 export const getFields = () => call<FieldInfo[]>(route`/rest/api/3/field`);
 
-export async function getProperty<T>(issueKey: string): Promise<T | undefined> {
+export async function getProperty<T>(issueKey: string, as: Actor = 'user'): Promise<T | undefined> {
   try {
-    const r = await call<{ value: T }>(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`);
+    const r = await call<{ value: T }>(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, undefined, as);
     return r?.value;
   } catch (e) {
     if (e instanceof JiraError && e.status === 404) return undefined;
@@ -113,8 +113,8 @@ export async function getProperty<T>(issueKey: string): Promise<T | undefined> {
   }
 }
 
-export const setProperty = (issueKey: string, value: unknown) =>
-  call<void>(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, { method: 'PUT', body: value });
+export const setProperty = (issueKey: string, value: unknown, as: Actor = 'user') =>
+  call<void>(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, { method: 'PUT', body: value }, as);
 
 export const getProjectPermissions = (projectKey: string, permissions: readonly string[]) =>
   call<unknown>(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permissions.join(',')}`);
