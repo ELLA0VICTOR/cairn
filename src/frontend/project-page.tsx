@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, Checkbox, ErrorMessage, Link, User, Heading, HelperMessage, Inline, Label, LoadingButton, Lozenge, RadioGroup,
+  Box, Button, Checkbox, DatePicker, ErrorMessage, Link, User, Heading, HelperMessage, Inline, Label, LoadingButton, Lozenge, RadioGroup,
   SectionMessage, Select, Spinner, Stack, Text,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import { DateTime } from 'luxon';
 import { ENTITY_TYPES, MEMBER_STATES } from '../app/model';
 import type { Profile } from '../rules/types';
 import type { ProjectPageData } from '../resolvers';
@@ -111,6 +112,82 @@ const ProfileForm = ({ data, onSaved }: { data: ProjectPageData; onSaved: (d: Pr
       {error && <ErrorBox message={error} />}
       {saved && <SectionMessage appearance="success"><Text>Profile saved.</Text></SectionMessage>}
       {!ro && <Inline><LoadingButton appearance="primary" isLoading={busy} onClick={save}>Save profile</LoadingButton></Inline>}
+    </Stack>
+  );
+};
+
+const dayLabel = (d: string) => DateTime.fromISO(d).setLocale('en-GB').toFormat('ccc d LLL yyyy');
+const isWeekend = (d: string) => DateTime.fromISO(d).weekday >= 6;
+
+const HolidaysForm = ({ data, onSaved }: { data: ProjectPageData; onSaved: (d: ProjectPageData) => void }) => {
+  const [list, setList] = useState<string[]>(data.holidays);
+  const [pick, setPick] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const ro = !data.canEditProfile;
+  const dirty = list.join() !== data.holidays.join();
+  const today = DateTime.now().toISODate()!;
+  const country = MEMBER_STATES.find((m) => m.code === data.profile.memberState)?.name ?? data.profile.memberState;
+
+  const save = async () => {
+    setBusy(true); setError(null); setSaved(false);
+    try {
+      const r = (await invoke('saveHolidays', { holidays: list })) as Reply<ProjectPageData>;
+      if (r.ok) { setSaved(true); onSaved(r.data); setList(r.data.holidays); }
+      else setError(r.error);
+    } catch {
+      setError('Cairn could not reach its backend. Nothing was saved. Retry.');
+    } finally { setBusy(false); }
+  };
+  const add = () => {
+    if (!pick) return;
+    setList([...new Set([...list, pick])].sort());
+    setPick(''); setSaved(false);
+  };
+
+  return (
+    <Stack space="space.200">
+      <Heading size="small">Bank holidays in {country}</Heading>
+      <Text>A deadline that falls on a weekend day or one of these dates moves to 12:00 on the next working day
+        (2025/301 Art. 5(4)), unless your entity gets no extension (Art. 5(5) or 5(6)). Cairn does not ship an official
+        calendar: enter your Member State's bank holidays here.</Text>
+      <Text size="small">Our reading R-09: weekends and holidays are judged in your time zone ({data.profile.timeZone}), using this list.</Text>
+      {ro && <Text>Only a Jira admin can change the bank holidays.</Text>}
+      {list.length === 0
+        ? <Text>No bank holidays entered. Only Saturdays and Sundays move deadlines.</Text>
+        : (
+          <Stack space="space.050">
+            {list.map((d) => (
+              <Inline key={d} space="space.100" alignBlock="center">
+                <Text>{dayLabel(d)}</Text>
+                {d < today && <Lozenge appearance="default">past</Lozenge>}
+                {isWeekend(d) && <Text size="small">(already a weekend day)</Text>}
+                {!ro && <Button appearance="subtle" spacing="compact" onClick={() => { setList(list.filter((x) => x !== d)); setSaved(false); }}>Remove</Button>}
+              </Inline>
+            ))}
+          </Stack>
+        )}
+      {!ro && (
+        <Stack space="space.050">
+          <Label labelFor="holiday-add">Add a date</Label>
+          <Inline space="space.100" alignBlock="center">
+            <Box xcss={{ width: '180px' }}>
+              <DatePicker id="holiday-add" value={pick || undefined} dateFormat="DD MMM YYYY" weekStartDay={1} placeholder="Pick a date"
+                onChange={(d) => setPick(d ?? '')} />
+            </Box>
+            <Button isDisabled={!pick} onClick={add}>Add</Button>
+          </Inline>
+        </Stack>
+      )}
+      {error && <ErrorBox message={error} />}
+      {saved && <SectionMessage appearance="success"><Text>Bank holidays saved. Open deadlines use them now.</Text></SectionMessage>}
+      {!ro && (
+        <Inline space="space.100" alignBlock="center">
+          <LoadingButton appearance="primary" isLoading={busy} isDisabled={!dirty} onClick={save}>Save bank holidays</LoadingButton>
+          {dirty && <Text size="small">Not saved yet.</Text>}
+        </Inline>
+      )}
     </Stack>
   );
 };
@@ -332,6 +409,7 @@ const App = () => {
       {data.canManageDemo && <DemoControls data={data} busy={busy} run={run} />}
       <AuditLog data={data} />
       <ProfileForm data={data} onSaved={setData} />
+      <HolidaysForm data={data} onSaved={setData} />
       {data.isJsm && <WorkTypesForm data={data} onSaved={setData} />}
       {data.isJsm && <SpaceCheck data={data} />}
       <Text size="small">{FOOTER}</Text>

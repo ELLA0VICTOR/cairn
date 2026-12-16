@@ -65,7 +65,7 @@ export interface SpaceSettings {
 export interface AuditEntry {
   at: ISO;
   by: string; // accountId
-  action: 'save_inputs' | 'confirm' | 'withdraw' | 'mark_submitted' | 'undo_submitted' | 'save_profile' | 'save_space_settings'
+  action: 'save_inputs' | 'confirm' | 'withdraw' | 'mark_submitted' | 'undo_submitted' | 'save_profile' | 'save_holidays' | 'save_space_settings'
     | 'link_problem' | 'unlink_problem' | 'load_demo' | 'remove_demo' | 'check_groups';
   issueKey?: string;
   detail: string;

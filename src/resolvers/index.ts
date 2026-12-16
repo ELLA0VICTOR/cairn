@@ -20,7 +20,7 @@ import { affectedService, normaliseJiraTime } from '../app/prefill';
 import {
   adfToText, findLikelyRepeats, problemDescription, type RepeatCandidate, type RepeatSource,
 } from '../app/repeats';
-import { validateProfile } from '../app/profile';
+import { validateHolidays, validateProfile } from '../app/profile';
 import { writeVerified } from '../app/retry';
 import {
   baseName, findAffectedServicesField, findProblemLinkType, findProblemType, isDefaultIncidentTypeName, isIncidentWorkType,
@@ -449,6 +449,8 @@ export interface ProjectPageData {
   isJsm: boolean;
   profile: Profile;
   profileSaved: boolean;
+  /** Bank holidays for Art. 5(4), YYYY-MM-DD, sorted. */
+  holidays: string[];
   canEditProfile: boolean;
   canEditSpace: boolean;
   workTypes: { id: string; name: string; incident: boolean; defaultIncident: boolean }[];
@@ -472,11 +474,11 @@ export interface ProjectPageData {
 
 const ACTION_LABELS: Record<AuditEntry['action'], string> = {
   save_inputs: 'Saved inputs', confirm: 'Confirmed verdict', withdraw: 'Withdrew confirmation',
-  mark_submitted: 'Marked report as sent', undo_submitted: 'Undid "sent" mark', save_profile: 'Saved entity profile',
+  mark_submitted: 'Marked report as sent', undo_submitted: 'Undid "sent" mark', save_profile: 'Saved entity profile', save_holidays: 'Saved bank holidays',
   save_space_settings: 'Saved incident work types', link_problem: 'Linked under a Problem', unlink_problem: 'Removed from group',
   load_demo: 'Loaded demo', remove_demo: 'Removed demo', check_groups: 'Checked groups',
 };
-const SITE_WIDE: AuditEntry['action'][] = ['save_profile'];
+const SITE_WIDE: AuditEntry['action'][] = ['save_profile', 'save_holidays'];
 
 async function loadAudit(projectKey: string, zone: string): Promise<ProjectPageData['audit']> {
   const entries = (await queryAll<AuditEntry>('audit:')).map((r) => r.value)
@@ -537,6 +539,7 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
     isJsm,
     profile,
     profileSaved: saved,
+    holidays,
     canEditProfile: parsePermissions(globalPerms, ['ADMINISTER']).ADMINISTER === true,
     canEditSpace,
     workTypes: types.filter((t) => !t.subtask).map((t) => ({
@@ -574,6 +577,22 @@ resolver.define('saveProfile', ({ payload, context }) => guard<ProjectPageData>(
   const r = await setVerified(KVS.profile, value);
   if (!r.ok) return { ok: false, error: `Cairn could not save the profile after two tries: ${r.error} Retry.` };
   await audit({ at: value.savedAt, by: ctx.accountId ?? '', action: 'save_profile', detail: `Saved entity profile (${value.entityType}, ${value.memberState}, ${value.timeZone})` });
+  return { ok: true, data: await loadProjectPage(ctx) };
+}));
+
+resolver.define('saveHolidays', ({ payload, context }) => guard<ProjectPageData>(async () => {
+  const ctx = context as Ctx;
+  const perms = parsePermissions(await getGlobalPermissions(['ADMINISTER']), ['ADMINISTER']);
+  if (!perms.ADMINISTER) return { ok: false, error: 'Only a Jira admin can change the bank holidays.' };
+  const check = validateHolidays((payload as { holidays?: unknown }).holidays);
+  if (!check.holidays) return { ok: false, error: check.error ?? 'Some dates need fixing first.' };
+  const before = await loadHolidays();
+  const r = await setVerified(KVS.holidays, check.holidays);
+  if (!r.ok) return { ok: false, error: `Cairn could not save the bank holidays after two tries: ${r.error} Retry.` };
+  const added = check.holidays.filter((d) => !before.includes(d));
+  const removed = before.filter((d) => !check.holidays!.includes(d));
+  await audit({ at: nowISO(), by: ctx.accountId ?? '', action: 'save_holidays',
+    detail: `Bank holidays: ${check.holidays.length} date${check.holidays.length === 1 ? '' : 's'}${added.length ? `; added ${added.join(', ')}` : ''}${removed.length ? `; removed ${removed.join(', ')}` : ''}` });
   return { ok: true, data: await loadProjectPage(ctx) };
 }));
 

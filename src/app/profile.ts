@@ -1,5 +1,5 @@
 // SPEC 6.1 / 8.1: checking an entity profile before it is saved. Pure.
-import { IANAZone } from 'luxon';
+import { DateTime, IANAZone } from 'luxon';
 import type { Profile } from '../rules';
 import { DEFAULT_PROFILE, ENTITY_TYPES, MEMBER_STATES } from './model';
 
@@ -43,3 +43,23 @@ export function profileOrDefault(stored: unknown): { profile: Profile; saved: bo
 /** Holidays are ISO dates (YYYY-MM-DD). Anything else is ignored. */
 export const cleanHolidays = (stored: unknown): string[] =>
   Array.isArray(stored) ? stored.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
+
+export const MAX_HOLIDAYS = 200;
+
+export interface HolidayCheck {
+  holidays?: string[];
+  error?: string;
+}
+
+/**
+ * The entity's bank holidays for 2025/301 Art. 5(4) (Our reading R-09: Cairn ships no official calendar).
+ * Real calendar dates only, YYYY-MM-DD, no duplicates, sorted.
+ */
+export function validateHolidays(input: unknown): HolidayCheck {
+  if (!Array.isArray(input)) return { error: 'Send a list of dates.' };
+  const bad = input.filter((d) => typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !DateTime.fromISO(d).isValid);
+  if (bad.length) return { error: `Not a calendar date: ${bad.map(String).join(', ')}. Use dates like 2026-12-25.` };
+  const holidays = [...new Set(input as string[])].sort();
+  if (holidays.length > MAX_HOLIDAYS) return { error: `At most ${MAX_HOLIDAYS} dates. Remove past years first.` };
+  return { holidays };
+}
