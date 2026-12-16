@@ -30,7 +30,7 @@ import {
   JiraError, createIssue, createLink, deleteLink, getFields, getGlobalPermissions, getIssue, getIssueLinks, getLinkTypes,
   deleteIssue, getProject, getProjectPermissions, getProjectWorkTypes, getProperty, searchJql, setProperty, type IssueJson,
 } from '../backend/jira';
-import { loadRecord, saveRecord } from '../backend/records';
+import { deleteRecord, loadRecord, saveRecord } from '../backend/records';
 import { assess, loadAllGroups, loadGroupMembers, loadGroupRecord, scoreAndSave, type LoadedMember } from '../backend/groups';
 import { addAudit, loadHolidays, loadProfile, loadSpaceSettings, queryAll, setVerified } from '../backend/store';
 import { HEARTBEAT_KEY, type Heartbeat } from '../phase0';
@@ -133,7 +133,19 @@ async function loadPanel(ctx: Ctx, fresh: LoadedMember[] = []): Promise<PanelLoa
     canCreate: perms.CREATE_ISSUES === true, canLink: perms.LINK_ISSUES === true,
     service: affectedService(issue.fields, servicesField?.id), now, group,
   });
+  if (mode === 'ready' && !stored && perms.ADMINISTER_PROJECTS === true) view.canLoadDemo = await noCairnDataYet();
+  if (mode === 'ready' && stored && perms.ADMINISTER_PROJECTS === true) view.canDeleteRecord = true;
   return { view, stored, zone: profile.timeZone, profile, issue, incidentTypeIds: settings.incidentWorkTypeIds };
+}
+
+/** No demo loaded and no classified work item anywhere on the site (every record carries version, index cairnVersion). */
+async function noCairnDataYet(): Promise<boolean> {
+  try {
+    if (((await kvs.get(KVS.demoCreated)) as DemoCreated | undefined)?.keys.length) return false;
+    return (await searchJql('cairnVersion IS NOT EMPTY', ['summary'], { limit: 1 })).length === 0;
+  } catch {
+    return false; // when in doubt, keep the panel simple
+  }
 }
 
 /**
@@ -280,6 +292,21 @@ export interface RepeatsData {
 
 const incidentJql = (projectId: string, typeIds: string[]) =>
   `project = ${projectId}${typeIds.length ? ` AND issuetype in (${typeIds.join(',')})` : ''}`;
+
+resolver.define('deleteRecord', ({ context }) => guard<PanelView>(async () => {
+  const ctx = context as Ctx;
+  const { view, stored } = await loadPanel(ctx);
+  if (view.mode !== 'ready') return { ok: false, error: NOT_INCIDENT };
+  if (!view.canDeleteRecord) return { ok: false, error: 'Only an admin of this space can delete Cairn data from a work item.' };
+  if (!ctx.accountId) return { ok: false, error: 'Cairn could not tell who you are. Reload the page.' };
+  if (!stored) return { ok: true, data: view };
+  if (stored.rootCause) return { ok: false, error: `This incident is in the group under ${stored.rootCause}. Remove it from the group first.` };
+  const r = await deleteRecord(view.issueKey, view.issueId);
+  if (!r.ok) return { ok: false, error: `Cairn could not delete its data from ${view.issueKey}: ${r.error} Retry.` };
+  await audit({ at: nowISO(), by: ctx.accountId, action: 'delete_record', issueKey: view.issueKey,
+    detail: `Deleted Cairn's classification data from ${view.issueKey}${stored.verdict ? ` (it was confirmed as ${VERDICT_WORDS[stored.verdict]})` : ''}` });
+  return { ok: true, data: (await loadPanel(ctx)).view };
+}));
 
 resolver.define('getRepeats', ({ context }) => guard<RepeatsData>(() => loadRepeats(context as Ctx)));
 
@@ -477,7 +504,7 @@ const ACTION_LABELS: Record<AuditEntry['action'], string> = {
   save_inputs: 'Saved inputs', confirm: 'Confirmed verdict', withdraw: 'Withdrew confirmation',
   mark_submitted: 'Marked report as sent', undo_submitted: 'Undid "sent" mark', save_profile: 'Saved entity profile', save_holidays: 'Saved bank holidays',
   save_space_settings: 'Saved incident work types', link_problem: 'Linked under a Problem', unlink_problem: 'Removed from group',
-  load_demo: 'Loaded demo', remove_demo: 'Removed demo', check_groups: 'Checked groups',
+  load_demo: 'Loaded demo', remove_demo: 'Removed demo', check_groups: 'Checked groups', delete_record: 'Deleted Cairn data',
 };
 const SITE_WIDE: AuditEntry['action'][] = ['save_profile', 'save_holidays'];
 

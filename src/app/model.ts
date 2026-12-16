@@ -66,7 +66,7 @@ export interface AuditEntry {
   at: ISO;
   by: string; // accountId
   action: 'save_inputs' | 'confirm' | 'withdraw' | 'mark_submitted' | 'undo_submitted' | 'save_profile' | 'save_holidays' | 'save_space_settings'
-    | 'link_problem' | 'unlink_problem' | 'load_demo' | 'remove_demo' | 'check_groups';
+    | 'link_problem' | 'unlink_problem' | 'load_demo' | 'remove_demo' | 'check_groups' | 'delete_record';
   issueKey?: string;
   detail: string;
   /** For 'confirm': Cairn's verdict, the verdict the person chose, and their reason if they differ. */

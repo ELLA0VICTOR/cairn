@@ -4,7 +4,7 @@ import { kvs } from '@forge/kvs';
 import { KVS, asStored, type StoredClassification } from '../app/model';
 import { hasPeopleInProperty, nextPeople, splitPeople, withPeople, type People } from '../app/people';
 import { writeVerified } from '../app/retry';
-import { getProperty, setProperty, type Actor } from './jira';
+import { deleteProperty, getProperty, setProperty, type Actor } from './jira';
 import { setVerified } from './store';
 
 export const loadPeople = async (issueId: string) => (await kvs.get(KVS.people(issueId))) as People | undefined;
@@ -39,4 +39,19 @@ export async function saveRecord(
   }
   const r = await writeVerified(property, (v) => setProperty(issueKey, v, opts.as), () => getProperty(issueKey, opts.as));
   return r.ok ? { ok: true } : { ok: false, error: r.error };
+}
+
+/** Remove Cairn's data from one work item: its people entry, then the property; checked, one retry. */
+export async function deleteRecord(issueKey: string, issueId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  await kvs.delete(KVS.people(issueId));
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await deleteProperty(issueKey);
+    } catch (e) {
+      if (attempt === 1) return { ok: false, error: e instanceof Error ? e.message : 'Unknown error.' };
+      continue;
+    }
+    if ((await getProperty(issueKey)) === undefined) return { ok: true };
+  }
+  return { ok: false, error: 'The data was still there after two tries.' };
 }

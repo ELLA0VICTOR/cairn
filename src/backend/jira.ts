@@ -117,6 +117,9 @@ export async function getProperty<T>(issueKey: string, as: Actor = 'user'): Prom
 export const setProperty = (issueKey: string, value: unknown, as: Actor = 'user') =>
   call<void>(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, { method: 'PUT', body: value }, as);
 
+export const deleteProperty = (issueKey: string, as: Actor = 'user') =>
+  call<void>(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, { method: 'DELETE' }, as);
+
 export const getProjectPermissions = (projectKey: string, permissions: readonly string[]) =>
   call<unknown>(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permissions.join(',')}`);
 

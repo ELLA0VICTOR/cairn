@@ -68,6 +68,10 @@ export interface ConfirmationView {
 
 export interface PanelView {
   mode: PanelMode;
+  /** SPEC 8.2: a space admin, no Cairn data anywhere yet, no demo loaded: offer "Load demo scenario". */
+  canLoadDemo?: boolean;
+  /** A space admin may delete Cairn's data from this work item (not while it is in a group). */
+  canDeleteRecord?: boolean;
   issueKey: string;
   issueId: string;
   projectKey: string;

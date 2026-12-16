@@ -224,6 +224,7 @@ const App = () => {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [repeatsVersion, setRepeatsVersion] = useState(0);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const accept = (v: PanelView) => {
     setView(v);
@@ -263,6 +264,19 @@ const App = () => {
     } finally {
       setBusy(null);
     }
+  };
+
+  const loadDemo = async () => {
+    setBusy('demo'); setError(null); setNotice(null);
+    try {
+      const r = (await invoke('loadDemo')) as Reply<unknown>;
+      if (!r.ok) { setError(r.error); return; }
+      const p = (await invoke('getPanel')) as Reply<PanelView>;
+      if (p.ok) accept(p.data);
+      setNotice('Demo scenario loaded in this space. Open the Cairn page of this space to see the groups, or open any work item labelled cairn-demo.');
+    } catch {
+      setError('Cairn could not reach its backend. Retry.');
+    } finally { setBusy(null); }
   };
 
   if (loadError) return <ErrorBox title="Cairn could not load" message={loadError} onRetry={load} />;
@@ -312,6 +326,16 @@ const App = () => {
             <Text>Affected service: {view.service.names.join(', ')} (from Jira {view.service.source === 'components' ? 'components' : 'Affected services'})</Text>
           )}
           {!readOnly && <Inline><Button appearance="primary" onClick={() => setEditing(true)}>Classify this incident</Button></Inline>}
+          {view.canLoadDemo && (
+            <Stack space="space.100">
+              <Text>New to Cairn? As a space admin you can load the demo scenario: 7 incidents and 2 Problems in this
+                space, labelled cairn-demo, including a group of three that together meet DORA Art. 8(2). "Remove demo
+                data" on the Cairn page of this space deletes exactly those work items.</Text>
+              <Inline>
+                <LoadingButton isLoading={busy === 'demo'} onClick={() => void loadDemo()}>Load demo scenario</LoadingButton>
+              </Inline>
+            </Stack>
+          )}
         </Stack>
       )}
 
@@ -392,6 +416,28 @@ const App = () => {
           <IncidentForm view={view} form={form} setForm={setForm} errors={fieldErrors} readOnly={readOnly} saving={busy === 'save'}
             onSave={() => run('save', 'saveInputs', { values: form }, 'Inputs saved. The verdict below uses them.', () => setEditing(false))}
             onCancel={() => { setForm(view.form); setFieldErrors({}); setEditing(false); }} />
+        </Stack>
+      )}
+
+      {view.canDeleteRecord && !editing && (
+        <Stack space="space.075">
+          {!confirmDelete ? (
+            <Inline>
+              <Button appearance="subtle" spacing="compact" onClick={() => { setConfirmDelete(true); setNotice(null); }}>Delete Cairn data for this work item</Button>
+            </Inline>
+          ) : (
+            <Stack space="space.075">
+              <Text>Delete all of Cairn's inputs, the verdict confirmation and the sent marks on {view.issueKey}? The audit log keeps a record that you did this. This cannot be undone.</Text>
+              <Inline space="space.100">
+                <LoadingButton appearance="danger" spacing="compact" isLoading={busy === 'delete'}
+                  onClick={() => run('delete', 'deleteRecord', {}, `Cairn's data was deleted from ${view.issueKey}.`, () => { setConfirmDelete(false); setEditing(false); })}>
+                  Delete
+                </LoadingButton>
+                <Button appearance="subtle" spacing="compact" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+              </Inline>
+            </Stack>
+          )}
+          <Text size="small">Space admins only.</Text>
         </Stack>
       )}
 
