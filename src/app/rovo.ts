@@ -35,7 +35,7 @@ const clocks = (list: ClockView[] | undefined, zone: string) => (list ?? []).map
   ...(c.basis ? { basis: `Delegated Regulation 2025/301 ${c.basis}` } : {}),
   ...(c.dueLabel ? { due: `${c.dueLabel} (${zone})` } : {}),
   ...(c.rawDueLabel ? { movedFrom: c.rawDueLabel } : {}),
-  ...(c.submittedLabel ? { markedSentAt: c.submittedLabel } : {}),
+  ...(c.submittedLabel ? { markedAsSentByAPerson: `${c.submittedLabel}: a person in Jira recorded that they sent this report` } : {}),
   notes: c.notes,
 }));
 
