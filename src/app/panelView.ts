@@ -8,6 +8,7 @@ import {
 import { isoToLocal, toFormValues, type FormValues, type LocalDateTime } from './form';
 import type { GroupView } from './groups';
 import { inputLabel } from './labels';
+import type { Decision } from './incidentActions';
 import type { StoredClassification } from './model';
 import { draftClassification, type IssueFieldsForPrefill, type ServiceInfo } from './prefill';
 import { readingNotes, type ReadingNote } from './readings';
@@ -170,7 +171,7 @@ export function verdictView(v: Verdict): VerdictView {
   };
 }
 
-function clockViews(stored: StoredClassification, profile: Profile, holidays: string[], now: string, canEdit: boolean) {
+function clockViews(stored: Decision, profile: Profile, holidays: string[], now: string, canEdit: boolean) {
   const c = computeClocks(
     {
       awareAt: stored.awareAt,
@@ -224,6 +225,66 @@ function clockViews(stored: StoredClassification, profile: Profile, holidays: st
   return { views, readings: c.readings };
 }
 
+/** Confirmation, confirm and override buttons, and clocks: the same for one incident and for a group. */
+export interface DecisionView {
+  confirmation?: ConfirmationView;
+  canConfirm: boolean;
+  canOverride: boolean;
+  overrideTo?: 'major' | 'not_major';
+  nowLocal: LocalDateTime;
+  classifiedLabel?: string;
+  clocks?: ClockView[];
+  readings: string[];
+  /** Cairn's verdict now, if there is anything to confirm. */
+  cairnKind?: VerdictKind;
+  /** The viewer may confirm, withdraw and mark reports as sent. */
+  canEdit: boolean;
+}
+
+/**
+ * `cairnKind` is Cairn's verdict now (undefined: nothing to confirm, e.g. a group that is not recurring).
+ * Clocks run only once a person confirmed "major" (Cairn suggests, a person decides).
+ */
+export function decisionView(
+  d: Decision, cairnKind: VerdictKind | undefined, profile: Profile, holidays: string[], now: string, canEdit: boolean,
+): DecisionView {
+  const zone = profile.timeZone;
+  let confirmation: ConfirmationView | undefined;
+  if (d.verdict && d.classifiedAt) {
+    // Records confirmed before overrides existed have no cairnVerdict: they agreed with Cairn.
+    const cairnVerdict = d.cairnVerdict ?? d.verdict;
+    confirmation = {
+      verdict: d.verdict,
+      by: d.classifiedBy ?? '',
+      atLabel: formatInZone(d.classifiedAt, zone) ?? d.classifiedAt,
+      cairnVerdict,
+      against: d.verdict !== cairnVerdict,
+      reason: d.overrideReason,
+      matchesCurrent: cairnVerdict === cairnKind,
+    };
+  }
+  let canConfirm = false;
+  let canOverride = false;
+  let overrideTo: DecisionView['overrideTo'];
+  if (canEdit && cairnKind && cairnKind !== 'insufficient') {
+    const settled = (chosen: VerdictKind) => !!confirmation && confirmation.matchesCurrent && confirmation.verdict === chosen;
+    overrideTo = cairnKind === 'major' ? 'not_major' : 'major';
+    canConfirm = !settled(cairnKind);
+    canOverride = !settled(overrideTo);
+  }
+  let clocks: ClockView[] | undefined;
+  let readings: string[] = [];
+  if (d.verdict === 'major' && d.classifiedAt) {
+    const c = clockViews(d, profile, holidays, now, canEdit);
+    clocks = c.views;
+    readings = c.readings;
+  }
+  return {
+    confirmation, canConfirm, canOverride, overrideTo: canOverride ? overrideTo : undefined,
+    nowLocal: isoToLocal(now, zone), classifiedLabel: confirmation?.atLabel, clocks, readings, cairnKind, canEdit,
+  };
+}
+
 export function buildPanelView(i: PanelInputs): PanelView {
   const zone = i.profile.timeZone;
   const base = {
@@ -258,30 +319,9 @@ export function buildPanelView(i: PanelInputs): PanelView {
     const v = classifyIncident(i.stored, i.now);
     v.readings.forEach((r) => readings.add(r));
     verdict = verdictView(v);
-    if (i.stored.verdict && i.stored.classifiedAt) {
-      // Records confirmed before overrides existed have no cairnVerdict: they agreed with Cairn.
-      const cairnVerdict = i.stored.cairnVerdict ?? i.stored.verdict;
-      confirmation = {
-        verdict: i.stored.verdict,
-        by: i.stored.classifiedBy ?? '',
-        atLabel: formatInZone(i.stored.classifiedAt, zone) ?? i.stored.classifiedAt,
-        cairnVerdict,
-        against: i.stored.verdict !== cairnVerdict,
-        reason: i.stored.overrideReason,
-        matchesCurrent: cairnVerdict === v.verdict,
-      };
-    }
-    if (i.canEdit && v.verdict !== 'insufficient') {
-      const settled = (chosen: VerdictKind) => !!confirmation && confirmation.matchesCurrent && confirmation.verdict === chosen;
-      overrideTo = v.verdict === 'major' ? 'not_major' : 'major';
-      canConfirm = !settled(v.verdict);
-      canOverride = !settled(overrideTo);
-    }
-    if (i.stored.verdict === 'major' && i.stored.classifiedAt) {
-      const c = clockViews(i.stored, i.profile, i.holidays, i.now, i.canEdit);
-      clocks = c.views;
-      c.readings.forEach((r) => readings.add(r));
-    }
+    const d = decisionView(i.stored, v.verdict, i.profile, i.holidays, i.now, i.canEdit);
+    ({ confirmation, canConfirm, canOverride, overrideTo, clocks } = d);
+    d.readings.forEach((r) => readings.add(r));
   }
 
   return {
@@ -293,7 +333,7 @@ export function buildPanelView(i: PanelInputs): PanelView {
     confirmation,
     canConfirm,
     canOverride,
-    overrideTo: canOverride ? overrideTo : undefined,
+    overrideTo,
     nowLocal,
     classifiedLabel: confirmation?.atLabel,
     clocks,

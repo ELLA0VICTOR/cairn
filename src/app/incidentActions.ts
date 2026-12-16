@@ -1,10 +1,30 @@
 // What a person can do to one incident's stored record: confirm the verdict, withdraw it, and
 // record when each report was sent. Pure: the caller passes `now` and the account id.
 // Cairn suggests, a person decides: nothing here runs unless a person pressed the button.
-import type { ISO, Verdict, VerdictKind } from '../rules';
+import type { ISO, VerdictKind } from '../rules';
 import type { StoredClassification } from './model';
 
-export type ActionResult = { ok: true; value: StoredClassification; changed: boolean } | { ok: false; error: string };
+/**
+ * What a person decides and records, for one incident (the issue property) or for a recurring group
+ * (KVS groups:{rootCause}). The same rules apply to both.
+ */
+export interface Decision {
+  awareAt?: ISO;
+  verdict?: VerdictKind;
+  cairnVerdict?: VerdictKind;
+  overrideReason?: string;
+  classifiedAt?: ISO;
+  classifiedBy?: string;
+  initialSubmittedAt?: ISO;
+  intermediateSubmittedAt?: ISO[];
+  finalSubmittedAt?: ISO;
+  initialMarkedAt?: ISO;
+  intermediateMarkedAt?: ISO[];
+  finalMarkedAt?: ISO;
+}
+
+export type ActionResult<T extends Decision = StoredClassification> =
+  | { ok: true; value: T; changed: boolean } | { ok: false; error: string };
 
 export type ReportKind = 'initial' | 'intermediate' | 'final';
 
@@ -16,21 +36,21 @@ export interface Override {
 
 export const MAX_REASON_LENGTH = 1000;
 
-const hasSubmissions = (s: StoredClassification) =>
+const hasSubmissions = (s: Decision) =>
   !!s.initialSubmittedAt || (s.intermediateSubmittedAt?.length ?? 0) > 0 || !!s.finalSubmittedAt;
 
-const withoutUndefined = (s: StoredClassification): StoredClassification =>
-  Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) as unknown as StoredClassification;
+const withoutUndefined = <T extends Decision>(s: T): T =>
+  Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) as unknown as T;
 
 /**
  * Confirm a verdict. `expected` is Cairn's verdict as the page showed it; without `override` the person
  * agrees with it. With `override` the person picks the other verdict and must say why. Clocks follow the
  * confirmed verdict. Confirming the same verdict again keeps the original time, so no clock restarts.
  */
-export function confirmVerdict(
-  stored: StoredClassification | undefined, current: Verdict, expected: VerdictKind, accountId: string, now: ISO,
+export function confirmVerdict<T extends Decision = StoredClassification>(
+  stored: T | undefined, current: { verdict: VerdictKind }, expected: VerdictKind, accountId: string, now: ISO,
   override?: Override,
-): ActionResult {
+): ActionResult<T> {
   if (!stored) return { ok: false, error: 'Save the incident inputs first.' };
   if (current.verdict !== expected) {
     return { ok: false, error: 'The verdict changed since this page loaded. Check it again, then confirm.' };
@@ -70,11 +90,11 @@ export function confirmVerdict(
   };
 }
 
-export function withdrawConfirmation(stored: StoredClassification | undefined): ActionResult {
+export function withdrawConfirmation<T extends Decision = StoredClassification>(stored: T | undefined): ActionResult<T> {
   if (!stored?.verdict) return { ok: false, error: 'There is no confirmed verdict to withdraw.' };
   if (hasSubmissions(stored)) return { ok: false, error: 'Undo the "sent" marks on the reports first.' };
   const { verdict: _v, classifiedAt: _a, classifiedBy: _b, cairnVerdict: _c, overrideReason: _r, ...rest } = stored;
-  return { ok: true, changed: true, value: rest };
+  return { ok: true, changed: true, value: rest as T };
 }
 
 /** Times are typed to the minute, so lower limits compare at the start of their minute. */
@@ -85,7 +105,9 @@ const minuteOf = (iso: ISO) => Math.floor(Date.parse(iso) / 60000) * 60000;
  * than now, never later, and never before the classification or the previous report. The next deadline
  * runs from `sentAt`; the click time is kept as well.
  */
-export function markSubmitted(stored: StoredClassification | undefined, kind: ReportKind, now: ISO, sentAt: ISO = now): ActionResult {
+export function markSubmitted<T extends Decision = StoredClassification>(
+  stored: T | undefined, kind: ReportKind, now: ISO, sentAt: ISO = now,
+): ActionResult<T> {
   if (!stored || stored.verdict !== 'major' || !stored.classifiedAt) {
     return { ok: false, error: 'Reports can be marked as sent only after a person confirms the incident as major.' };
   }
@@ -96,7 +118,7 @@ export function markSubmitted(stored: StoredClassification | undefined, kind: Re
     return { ok: false, error: 'The sent time cannot be before the classification was confirmed.' };
   }
   const intermediates = stored.intermediateSubmittedAt ?? [];
-  const notBefore = (previous: ISO, what: string): ActionResult | null =>
+  const notBefore = (previous: ISO, what: string): ActionResult<T> | null =>
     sent < minuteOf(previous) ? { ok: false, error: `The sent time cannot be before the ${what}.` } : null;
 
   if (kind === 'initial') {
@@ -126,13 +148,13 @@ export function markSubmitted(stored: StoredClassification | undefined, kind: Re
 }
 
 /** Undo the latest "sent" mark of a kind, only if no later report depends on it. */
-export function undoSubmitted(stored: StoredClassification | undefined, kind: ReportKind): ActionResult {
+export function undoSubmitted<T extends Decision = StoredClassification>(stored: T | undefined, kind: ReportKind): ActionResult<T> {
   if (!stored) return { ok: false, error: 'Nothing to undo.' };
   const intermediates = stored.intermediateSubmittedAt ?? [];
   if (kind === 'final') {
     if (!stored.finalSubmittedAt) return { ok: false, error: 'The final report is not marked as sent.' };
     const { finalSubmittedAt: _f, finalMarkedAt: _m, ...rest } = stored;
-    return { ok: true, changed: true, value: rest };
+    return { ok: true, changed: true, value: rest as T };
   }
   if (kind === 'intermediate') {
     if (intermediates.length === 0) return { ok: false, error: 'No intermediate report is marked as sent.' };
@@ -142,13 +164,13 @@ export function undoSubmitted(stored: StoredClassification | undefined, kind: Re
     const { intermediateSubmittedAt: _i, intermediateMarkedAt: _m, ...others } = stored;
     return {
       ok: true, changed: true,
-      value: rest.length > 0
+      value: (rest.length > 0
         ? { ...others, intermediateSubmittedAt: rest, ...(marks.length > 0 ? { intermediateMarkedAt: marks } : {}) }
-        : others,
+        : others) as T,
     };
   }
   if (!stored.initialSubmittedAt) return { ok: false, error: 'The initial notification is not marked as sent.' };
   if (intermediates.length > 0) return { ok: false, error: 'Undo the intermediate report first.' };
   const { initialSubmittedAt: _s, initialMarkedAt: _m, ...rest } = stored;
-  return { ok: true, changed: true, value: rest };
+  return { ok: true, changed: true, value: rest as T };
 }

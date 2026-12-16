@@ -31,6 +31,11 @@ async function eraseAccount(index: AccountIndex): Promise<void> {
     if (PEOPLE_FIELDS.some((f) => next[f] !== undefined)) await kvs.set(key, next as never);
     else await kvs.delete(key);
   }
+  // Group decisions (project page group card) record who confirmed in KVS groups:{rootCause}.
+  for (const { key, value } of await queryAll<Record<string, unknown>>('groups:')) {
+    const r = eraseField(value, 'classifiedBy', id);
+    if (r.changed) await kvs.set(key, r.value as never);
+  }
   for (const { key, value } of await queryAll<AuditEntry>('audit:')) {
     const r = eraseFromAudit(value, id);
     if (r.changed) await kvs.set(key, r.value as never);

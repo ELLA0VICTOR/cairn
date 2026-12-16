@@ -3,16 +3,16 @@
 // Every write is read back with one retry; every reply is { ok: true, data } or { ok: false, error }.
 import Resolver from '@forge/resolver';
 import { kvs, WhereConditions } from '@forge/kvs';
-import { classifyIncident, type Profile, type VerdictKind } from '../rules';
+import { classifyIncident, NOT_APPLICABLE_TEXT, recurringRuleApplies, type Profile, type RecurringStatus, type VerdictKind } from '../rules';
 import { fromFormValues, localToIso, type FormValues, type LocalDateTime } from '../app/form';
 import {
-  confirmVerdict, markSubmitted, undoSubmitted, withdrawConfirmation, type ActionResult, type Override, type ReportKind,
+  confirmVerdict, markSubmitted, undoSubmitted, withdrawConfirmation, type ActionResult, type Decision, type Override, type ReportKind,
 } from '../app/incidentActions';
 import { KVS, PROPERTY_KEY, asStored, type AuditEntry, type SpaceSettings, type StoredClassification } from '../app/model';
-import { buildPanelView, formatInZone, type PanelMode, type PanelView } from '../app/panelView';
+import { buildPanelView, decisionView, formatInZone, type PanelMode, type PanelView } from '../app/panelView';
 import { PANEL_PERMISSIONS, parsePermissions } from '../app/permissions';
 import {
-  assessmentText, groupView, ISSUE_KEY, monthKey, monthlyAssessment, type GroupRecord, type GroupView, type MonthlyAssessment,
+  assessmentText, confirmGroup, groupKind, groupView, ISSUE_KEY, scoreGroupRecord, monthKey, monthlyAssessment, type GroupRecord, type GroupView, type MonthlyAssessment,
 } from '../app/groups';
 import { demoClassification, demoGroupAwareAt, demoIncidentFields, demoProblemFields, type DemoCreated } from '../demo/plan';
 import { DEMO_GROUP_A_AWARE_AT, DEMO_INCIDENTS } from '../demo/scenario';
@@ -124,7 +124,8 @@ async function loadPanel(ctx: Ctx, fresh: LoadedMember[] = []): Promise<PanelLoa
     const members = mergeMembers(indexed, [...fresh, self], rc);
     const result = assess(rc, members, profile, now);
     const occurred = Object.fromEntries(members.map((m) => [m.key, m.stored?.occurredAt ?? m.stored?.detectedAt]));
-    group = groupView(result, members.map((m) => ({ key: m.key, summary: m.summary })), occurred, profile.timeZone, record);
+    const decision = record ? decisionView(record, groupKind(result.status), profile, holidays, now, false) : undefined;
+    group = groupView(result, members.map((m) => ({ key: m.key, summary: m.summary })), occurred, profile.timeZone, record, decision);
   }
   const view = buildPanelView({
     mode, issueKey, issueId: issue.id, projectKey: project.key, workTypeName: type.name, fields: issue.fields, stored, profile,
@@ -224,7 +225,7 @@ action('confirm', (stored, p: { expected?: VerdictKind; override?: Override }, c
 
 action('withdraw', (stored) => withdrawConfirmation(stored), 'withdraw', () => ({ detail: 'Withdrew the confirmed verdict' }));
 
-const sentTimeOf = (v: StoredClassification, kind: ReportKind) =>
+const sentTimeOf = (v: Decision, kind: ReportKind) =>
   kind === 'initial' ? v.initialSubmittedAt
     : kind === 'final' ? v.finalSubmittedAt
       : v.intermediateSubmittedAt?.[v.intermediateSubmittedAt.length - 1];
@@ -496,11 +497,12 @@ const projectIdFrom = (ctx: Ctx): string => {
 
 async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
   const project = await getProject(projectIdFrom(ctx));
-  const [{ profile, saved }, settings, types, links, fields, projPerms, globalPerms, heartbeat] = await Promise.all([
+  const [{ profile, saved }, settings, types, links, fields, projPerms, globalPerms, heartbeat, holidays] = await Promise.all([
     loadProfile(), loadSpaceSettings(project.id), getProjectWorkTypes(project.id), getLinkTypes(), getFields(),
-    getProjectPermissions(project.key, ['ADMINISTER_PROJECTS']), getGlobalPermissions(['ADMINISTER']),
-    kvs.get(HEARTBEAT_KEY) as Promise<Heartbeat | undefined>,
+    getProjectPermissions(project.key, ['ADMINISTER_PROJECTS', 'EDIT_ISSUES']), getGlobalPermissions(['ADMINISTER']),
+    kvs.get(HEARTBEAT_KEY) as Promise<Heartbeat | undefined>, loadHolidays(),
   ]);
+  const canDecide = parsePermissions(projPerms, ['EDIT_ISSUES']).EDIT_ISSUES === true;
   const link = findProblemLinkType(links);
   const canEditSpace = parsePermissions(projPerms, ['ADMINISTER_PROJECTS']).ADMINISTER_PROJECTS === true;
   const isJsm = project.projectTypeKey === 'service_desk';
@@ -517,8 +519,10 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
   ]);
   const groups = await Promise.all([...groupMap.entries()].map(async ([rc, members]) => {
     const occurred = Object.fromEntries(members.map((m) => [m.key, m.stored?.occurredAt ?? m.stored?.detectedAt]));
-    return groupView(assess(rc, members, profile, now), members.map((m) => ({ key: m.key, summary: m.summary })), occurred,
-      profile.timeZone, await loadGroupRecord(rc));
+    const result = assess(rc, members, profile, now);
+    const record = await loadGroupRecord(rc);
+    const decision = decisionView(record ?? {}, groupKind(result.status), profile, holidays, now, canDecide && recurringRuleApplies(profile));
+    return groupView(result, members.map((m) => ({ key: m.key, summary: m.summary })), occurred, profile.timeZone, record, decision);
   }));
   const order = ['meets_8_2', 'insufficient', 'not_major', 'not_recurring', 'not_applicable'];
   groups.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.rootCause.localeCompare(b.rootCause));
@@ -618,6 +622,78 @@ resolver.define('checkGroups', ({ context }) => guard<ProjectPageData>(async () 
 }));
 
 const settledError = (r: PromiseSettledResult<unknown>) => (r.status === 'rejected' ? errText(r.reason) : '');
+
+// ---------------------------------------------------------------- group confirm and clocks (project page group card)
+
+/** Shared path for a group decision: re-assess the group now, apply a pure action, save, audit, reload the page. */
+function groupAction(name: string,
+  apply: (record: GroupRecord, status: RecurringStatus, p: any, ctx: Ctx, zone: string, now: string) => ActionResult<GroupRecord>,
+  auditAction: AuditEntry['action'], describe: (p: any, value: GroupRecord, zone: string) => AuditExtra) {
+  resolver.define(name, ({ payload, context }) => guard<ProjectPageData>(async () => {
+    const ctx = context as Ctx;
+    const p = (payload ?? {}) as { rootCause?: unknown };
+    const rc = typeof p.rootCause === 'string' ? p.rootCause : '';
+    if (!ISSUE_KEY.test(rc)) return { ok: false, error: 'Unknown group.' };
+    if (!ctx.accountId) return { ok: false, error: 'Cairn could not tell who you are. Reload the page.' };
+    const project = await getProject(projectIdFrom(ctx));
+    const perms = parsePermissions(await getProjectPermissions(project.key, ['EDIT_ISSUES']), ['EDIT_ISSUES']);
+    if (!perms.EDIT_ISSUES) return { ok: false, error: 'You need permission to edit work items in this space to decide for a group.' };
+    const { profile } = await loadProfile();
+    if (!recurringRuleApplies(profile)) return { ok: false, error: NOT_APPLICABLE_TEXT };
+    const members = await loadGroupMembers(rc);
+    if (!members.some((m) => m.projectKey === project.key)) return { ok: false, error: `The group under ${rc} has no incidents in this space.` };
+    const now = nowISO();
+    const result = assess(rc, members, profile, now);
+    const previous = await loadGroupRecord(rc);
+    const current = scoreGroupRecord(previous, result, members.map((m) => m.key), project.key, now, 'person');
+    const r = apply(current, result.status, payload ?? {}, ctx, profile.timeZone, now);
+    if (!r.ok) return { ok: false, error: r.error };
+    const saved = await setVerified(KVS.group(rc), r.value);
+    if (!saved.ok) return { ok: false, error: `Cairn could not save the group after two tries: ${saved.error} Retry.` };
+    if (r.changed) {
+      await audit({ at: now, by: ctx.accountId, action: auditAction, issueKey: rc, ...describe(payload ?? {}, r.value, profile.timeZone) });
+    }
+    return { ok: true, data: await loadProjectPage(ctx) };
+  }));
+}
+
+groupAction('groupConfirm', (record, status, p: { expected?: VerdictKind; override?: Override }, ctx, _zone, now) => {
+  if (!p.expected || !VERDICTS.includes(p.expected)) return { ok: false, error: 'Unknown verdict.' };
+  let override: Override | undefined;
+  if (p.override) {
+    if (p.override.verdict !== 'major' && p.override.verdict !== 'not_major') return { ok: false, error: 'Unknown verdict.' };
+    override = { verdict: p.override.verdict, reason: typeof p.override.reason === 'string' ? p.override.reason : undefined };
+  }
+  return confirmGroup(record, status, p.expected, ctx.accountId!, now, override);
+}, 'confirm', (p, v) => {
+  const chosen = v.verdict!;
+  const cairn = v.cairnVerdict ?? chosen;
+  return {
+    detail: `Group under ${p.rootCause}: confirmed ${VERDICT_WORDS[chosen]}${chosen === cairn ? ` (Cairn's reading: ${VERDICT_WORDS[cairn]})` : ` against Cairn's reading (${VERDICT_WORDS[cairn]}). Reason: ${v.overrideReason}`}`,
+    cairnVerdict: cairn, chosenVerdict: chosen, ...(v.overrideReason ? { reason: v.overrideReason } : {}),
+  };
+});
+
+groupAction('groupWithdraw', (record) => withdrawConfirmation(record), 'withdraw', (p) => ({ detail: `Group under ${p.rootCause}: withdrew the confirmed verdict` }));
+
+groupAction('groupMarkSubmitted', (record, _s, p: { kind?: ReportKind; sentAt?: LocalDateTime }, _ctx, zone, now) => {
+  if (!p.kind || !REPORTS.includes(p.kind)) return { ok: false, error: 'Unknown report.' };
+  let sentAt = now;
+  if (p.sentAt) {
+    const t = localToIso({ date: String(p.sentAt.date ?? ''), time: String(p.sentAt.time ?? '') }, zone);
+    if (t.error) return { ok: false, error: t.error };
+    if (!t.iso) return { ok: false, error: 'Enter the date and time the report was sent.' };
+    sentAt = t.iso;
+  }
+  return markSubmitted(record, p.kind, now, sentAt);
+}, 'mark_submitted', (p, v, zone) => {
+  const sentAt = sentTimeOf(v, p.kind);
+  return { detail: `Group under ${p.rootCause}: marked the ${p.kind} report as sent at ${formatInZone(sentAt, zone)} (${zone})`, sentAt };
+});
+
+groupAction('groupUndoSubmitted', (record, _s, p: { kind?: ReportKind }) =>
+  p.kind && REPORTS.includes(p.kind) ? undoSubmitted(record, p.kind) : { ok: false, error: 'Unknown report.' },
+'undo_submitted', (p) => ({ detail: `Group under ${p.rootCause}: undid the "sent" mark on the ${p.kind} report` }));
 
 resolver.define('loadDemo', ({ context }) => guard<ProjectPageData>(async () => {
   const ctx = context as Ctx;

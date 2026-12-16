@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyIncident } from '../../rules';
 import { DEMO_INCIDENTS } from '../../demo/scenario';
-import { confirmVerdict, markSubmitted, undoSubmitted, withdrawConfirmation } from '../incidentActions';
+import { confirmVerdict, markSubmitted, undoSubmitted, withdrawConfirmation, type ActionResult } from '../incidentActions';
 import type { StoredClassification } from '../model';
 
 const NOW = '2026-12-16T09:00:00Z';
@@ -43,7 +43,7 @@ describe('Mark as submitted (Cairn records what a person says they sent)', () =>
 
   it('runs initial -> intermediate -> updated intermediate -> final, in order', () => {
     let s = confirmed;
-    const step = (r: ReturnType<typeof markSubmitted>) => { if (!r.ok) throw new Error(r.error); s = r.value; };
+    const step = (r: ActionResult) => { if (!r.ok) throw new Error(r.error); s = r.value; };
     expect(markSubmitted(s, 'intermediate', NOW).ok).toBe(false);
     step(markSubmitted(s, 'initial', '2026-12-16T10:00:00Z'));
     expect(markSubmitted(s, 'final', NOW).ok).toBe(false);

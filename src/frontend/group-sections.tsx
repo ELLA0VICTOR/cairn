@@ -36,8 +36,10 @@ export const ThresholdRow = ({ t }: { t: ThresholdView }) => (
 );
 
 /** The group this incident belongs to: members, the collective verdict and "How Cairn adds these up". */
-export const GroupSection = ({ group, currentKey, canUnlink, blockedReason, busy, onUnlink }: {
+export const GroupSection = ({ group, currentKey, canUnlink, blockedReason, busy, onUnlink, decision }: {
   group: GroupView; currentKey?: string; canUnlink: boolean; blockedReason?: string; busy: boolean; onUnlink?: () => void;
+  /** The group's confirmation and clocks: editable on the project page, a summary on the panel. */
+  decision?: React.ReactNode;
 }) => {
   const [showMath, setShowMath] = useState(group.status === 'meets_8_2');
   return (
@@ -56,6 +58,7 @@ export const GroupSection = ({ group, currentKey, canUnlink, blockedReason, busy
         <Text size="small">First found meeting Art. 8(2) on {group.awareLabel} by {group.awareBy === 'scheduled_check' ? 'the scheduled check' : 'a person'}
           {group.demo ? ' (demo data)' : ''}. For a group, awareness starts at this moment (Our reading R-07).</Text>
       )}
+      {decision}
       <Stack space="space.075">
         {group.members.map((m) => (
           <Stack key={m.key} space="space.025">

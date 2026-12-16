@@ -2,14 +2,18 @@
 // Pure: no Forge imports, no clock reads. Group membership is decided by a person linking incidents to one
 // Problem (READING R-03); the engine in src/rules decides whether the group meets Art. 8(2).
 import { DateTime } from 'luxon';
-import { NOT_APPLICABLE_TEXT, type ISO, type RecurringResult, type RecurringStatus } from '../rules';
-import { HEADLINES, formatInZone, verdictView, type ThresholdView } from './panelView';
+import { NOT_APPLICABLE_TEXT, type ISO, type RecurringResult, type RecurringStatus, type VerdictKind } from '../rules';
+import { confirmVerdict, type ActionResult, type Decision, type Override } from './incidentActions';
+import { HEADLINES, formatInZone, verdictView, type DecisionView, type ThresholdView } from './panelView';
 import { readingNotes, type ReadingNote } from './readings';
 
 export type ScoredBy = 'scheduled_check' | 'person';
 
-/** KVS `groups:{rootCause}` (SPEC 6.3). Phase 4 adds the group classification and clocks. */
-export interface GroupRecord {
+/**
+ * KVS `groups:{rootCause}` (SPEC 6.3). The Decision fields (confirmation, override, sent times) are set only
+ * by a person on the group card, with the same rules as a single incident.
+ */
+export interface GroupRecord extends Decision {
   rootCause: string; // the Problem's key
   projectKey?: string;
   members: string[]; // every incident linked to the Problem, as last scored
@@ -25,13 +29,46 @@ export interface GroupRecord {
   demo?: boolean;
 }
 
+const DECISION_FIELDS = [
+  'verdict', 'cairnVerdict', 'overrideReason', 'classifiedAt', 'classifiedBy', 'initialSubmittedAt', 'intermediateSubmittedAt',
+  'finalSubmittedAt', 'initialMarkedAt', 'intermediateMarkedAt', 'finalMarkedAt',
+] as const satisfies readonly (keyof Decision)[];
+
+/** Cairn's verdict for the group as one incident, or undefined when there is nothing to confirm. */
+export function groupKind(status: RecurringStatus): VerdictKind | undefined {
+  if (status === 'meets_8_2') return 'major';
+  if (status === 'not_major') return 'not_major';
+  if (status === 'insufficient') return 'insufficient';
+  return undefined;
+}
+
+/**
+ * Confirm a group's verdict (same rules as one incident). A person who confirms "major" against Cairn's reading
+ * becomes aware of the major incident then, if no check had found it before (READING R-07).
+ */
+export function confirmGroup(
+  record: GroupRecord, status: RecurringStatus, expected: VerdictKind, accountId: string, now: ISO, override?: Override,
+): ActionResult<GroupRecord> {
+  const kind = groupKind(status);
+  if (!kind) {
+    return { ok: false, error: status === 'not_applicable' ? NOT_APPLICABLE_TEXT : 'There is nothing to confirm: fewer than 2 qualifying incidents within 6 months (Art. 8(2)(a)).' };
+  }
+  const chosen = override?.verdict ?? expected;
+  const withAware: GroupRecord = chosen === 'major' && !record.awareAt ? { ...record, awareAt: now, awareBy: 'person' } : record;
+  return confirmVerdict(withAware, { verdict: kind }, expected, accountId, now, override);
+}
+
 export const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
 
 export function scoreGroupRecord(
   previous: GroupRecord | undefined, result: RecurringResult, members: string[], projectKey: string | undefined,
   now: ISO, by: ScoredBy,
 ): GroupRecord {
+  // A person's decision survives re-scoring; only the scoring fields change.
+  const decision: Decision = {};
+  for (const k of DECISION_FIELDS) if (previous?.[k] !== undefined) (decision as Record<string, unknown>)[k] = previous[k];
   const record: GroupRecord = {
+    ...decision,
     rootCause: result.rootCause,
     projectKey: projectKey ?? previous?.projectKey,
     members: [...members].sort(),
@@ -106,11 +143,14 @@ export interface GroupView {
   demo: boolean;
   lastScoredLabel?: string;
   readings: ReadingNote[];
+  /** The group's confirmation and clocks (managed on the project page group card). */
+  decision?: DecisionView;
+  projectKey?: string;
 }
 
 export function groupView(
   result: RecurringResult, info: GroupMemberInfo[], occurred: Record<string, ISO | undefined>, zone: string,
-  record?: GroupRecord,
+  record?: GroupRecord, decision?: DecisionView,
 ): GroupView {
   const summaryOf = (k: string) => info.find((i) => i.key === k)?.summary ?? '';
   const day = (iso?: ISO) => (iso ? DateTime.fromISO(iso, { setZone: true }).setZone(zone).toFormat('d LLL yyyy', { locale: 'en-GB' }) : undefined);
@@ -142,7 +182,9 @@ export function groupView(
     awareBy: record?.awareBy,
     demo: !!record?.demo,
     lastScoredLabel: formatInZone(record?.lastScoredAt, zone),
-    readings: readingNotes(new Set([...result.readings, ...(record?.awareAt ? ['R-07'] : [])])),
+    readings: readingNotes(new Set([...result.readings, ...(record?.awareAt ? ['R-07'] : []), ...(decision?.readings ?? [])])),
+    decision,
+    projectKey: record?.projectKey,
   };
 }
 

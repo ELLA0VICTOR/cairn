@@ -8,6 +8,7 @@ import { ENTITY_TYPES, MEMBER_STATES } from '../app/model';
 import type { Profile } from '../rules/types';
 import type { ProjectPageData } from '../resolvers';
 import { NOT_APPLICABLE_TEXT } from '../rules/recurring';
+import { GroupDecision } from './decision';
 import { GroupSection } from './group-sections';
 import { ErrorBox, FOOTER, type Reply } from './shared';
 
@@ -181,7 +182,7 @@ const SpaceCheck = ({ data }: { data: ProjectPageData }) => (
   </Stack>
 );
 
-type Run = (key: string, fn: string, success: string) => Promise<void>;
+type Run = (key: string, fn: string, success: string, payload?: Record<string, unknown>, after?: () => void) => Promise<void>;
 
 const GroupsSection = ({ data, busy, run }: { data: ProjectPageData; busy: string | null; run: Run }) => {
   const applies = !data.profile.isMicroenterprise && !data.profile.isArt16_1Entity;
@@ -200,7 +201,9 @@ const GroupsSection = ({ data, busy, run }: { data: ProjectPageData; busy: strin
       )}
       {applies && data.groups.map((g) => (
         <Box key={g.rootCause} xcss={{ borderColor: 'color.border', borderWidth: 'border.width', borderStyle: 'solid', borderRadius: 'border.radius', padding: 'space.200' }}>
-          <GroupSection group={g} canUnlink={false} busy={false} />
+          <GroupSection group={g} canUnlink={false} busy={false}
+            decision={<GroupDecision group={g} zone={data.profile.timeZone} busy={busy}
+              act={(key, fn, payload, success, after) => { void run(key, fn, success, payload, after); }} />} />
         </Box>
       ))}
       {applies && data.isJsm && (
@@ -289,11 +292,11 @@ const App = () => {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const run: Run = async (key, fn, success) => {
+  const run: Run = async (key, fn, success, payload, after) => {
     setBusy(key); setError(null); setNotice(null);
     try {
-      const r = (await invoke(fn)) as Reply<ProjectPageData>;
-      if (r.ok) { setData(r.data); setNotice(success); }
+      const r = (await invoke(fn, payload)) as Reply<ProjectPageData>;
+      if (r.ok) { setData(r.data); setNotice(success); after?.(); }
       else { setError(r.error); await load(); }
     } catch {
       setError('Cairn could not reach its backend. Retry.');

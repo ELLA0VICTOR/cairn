@@ -1,22 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box, Button, ButtonGroup, Checkbox, List, ListItem, DatePicker, ErrorMessage, Heading, HelperMessage, Inline, Label, LoadingButton,
-  Lozenge, RadioGroup, SectionMessage, Select, Spinner, Stack, Text, TextArea, Textfield, TimePicker, User,
+  Lozenge, RadioGroup, SectionMessage, Select, Spinner, Stack, Text, Textfield, TimePicker,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import {
-  ECONOMIC_LINES, type Answer, type AnswerField, type EstimateGroup, type FormValues, type LocalDateTime, type NumberField, type TimeField,
+  ECONOMIC_LINES, type Answer, type AnswerField, type EstimateGroup, type FormValues, type NumberField, type TimeField,
 } from '../app/form';
 import { ECONOMIC_LINE_LABELS, INPUT_LABELS } from '../app/labels';
 import { MEMBER_STATES } from '../app/model';
-import type { ClockView, PanelView } from '../app/panelView';
+import type { PanelView } from '../app/panelView';
 import { NOT_APPLICABLE_TEXT } from '../rules/recurring';
 import type { VerdictKind } from '../rules/types';
 import type { LinkOutcome } from '../resolvers';
 import { GroupSection, RepeatsSection, ThresholdRow } from './group-sections';
+import { DecisionBlock, GroupDecisionSummary } from './decision';
 import { ErrorBox, FOOTER, ReadingNotes, resultLozenge, type Reply } from './shared';
-
-type ReportKind = 'initial' | 'intermediate' | 'final';
 
 const NOT_INCIDENT_TEXT = 'Cairn works on incidents in Jira Service Management spaces.';
 
@@ -26,24 +25,10 @@ const ANSWER_OPTIONS = [
   { label: 'Not answered yet', value: 'unknown' },
 ];
 
-const VERDICT_NAMES: Record<VerdictKind, string> = {
-  major: 'Major incident',
-  not_major: 'Not major on its own',
-  insufficient: 'Not enough data',
-};
-
 const verdictLozenge = (kind: VerdictKind) =>
   kind === 'major' ? <Lozenge appearance="removed" isBold>Major</Lozenge>
     : kind === 'not_major' ? <Lozenge appearance="default" isBold>Not major</Lozenge>
       : <Lozenge appearance="moved" isBold>Not enough data</Lozenge>;
-
-const clockLozenge = (s: ClockView['status']) => ({
-  not_started: <Lozenge appearance="default">not started</Lozenge>,
-  pending: <Lozenge appearance="inprogress">running</Lozenge>,
-  due_soon: <Lozenge appearance="moved">due within the hour</Lozenge>,
-  overdue: <Lozenge appearance="removed">overdue</Lozenge>,
-  submitted: <Lozenge appearance="success">marked as sent</Lozenge>,
-}[s]);
 
 // ------------------------------------------------------------------ form pieces
 
@@ -227,70 +212,6 @@ const IncidentForm = (p: FieldProps & { view: PanelView; onSave: () => void; onC
   );
 };
 
-// ------------------------------------------------------------------ result pieces
-
-interface MarkForm {
-  kind: ReportKind;
-  sentAt: LocalDateTime;
-}
-
-const MarkSentForm = ({ form, setForm, classifiedLabel, zone, busy, onSave, onCancel }: {
-  form: MarkForm; setForm: (f: MarkForm) => void; classifiedLabel?: string; zone: string; busy: boolean;
-  onSave: () => void; onCancel: () => void;
-}) => (
-  <Stack space="space.075">
-    <Label labelFor={`sent-${form.kind}-date`}>When was it sent? ({zone})</Label>
-    <Inline space="space.100">
-      <Box xcss={{ width: '160px' }}>
-        <DatePicker id={`sent-${form.kind}-date`} value={form.sentAt.date || undefined} dateFormat="DD MMM YYYY" weekStartDay={1}
-          onChange={(d) => setForm({ ...form, sentAt: { ...form.sentAt, date: d ?? '' } })} />
-      </Box>
-      <Box xcss={{ width: '120px' }}>
-        <TimePicker id={`sent-${form.kind}-time`} value={form.sentAt.time || undefined} timeIsEditable timeFormat="HH:mm" placeholder="HH:mm"
-          onChange={(t) => setForm({ ...form, sentAt: { ...form.sentAt, time: t ?? '' } })} />
-      </Box>
-    </Inline>
-    <HelperMessage>
-      Filled in with now. You can enter an earlier time, but not a future one, and not before the classification was
-      confirmed{classifiedLabel ? ` (${classifiedLabel})` : ''}. The next deadline runs from this time.
-    </HelperMessage>
-    <ButtonGroup>
-      <LoadingButton appearance="primary" spacing="compact" isLoading={busy} onClick={onSave}>Save sent time</LoadingButton>
-      <Button appearance="subtle" spacing="compact" onClick={onCancel}>Cancel</Button>
-    </ButtonGroup>
-  </Stack>
-);
-
-const ClockRow = ({ c, zone, busy, onMark, onUndo, markForm }: {
-  c: ClockView; zone: string; busy: string | null; onMark: () => void; onUndo: () => void; markForm?: React.ReactNode;
-}) => (
-  <Stack space="space.050">
-    <Inline space="space.100" alignBlock="center">
-      {clockLozenge(c.status)}
-      <Text weight="medium">{c.title}</Text>
-      {c.basis && <Text size="small">{c.basis}</Text>}
-    </Inline>
-    {c.dueLabel && <Text>Due {c.dueLabel} ({zone}){c.rawDueLabel ? `, moved from ${c.rawDueLabel}` : ''}</Text>}
-    {c.submittedLabel && (
-      <Text>Sent {c.submittedLabel}{c.submittedCount && c.submittedCount > 1 ? ` (${c.submittedCount} reports so far)` : ''}{c.markedLabel ? `, marked on ${c.markedLabel}` : ''}</Text>
-    )}
-    {c.notes.map((n, i) => <Text key={i} size="small">{n}</Text>)}
-    {markForm}
-    {!markForm && (c.canMark || c.canUndo) && (
-      <ButtonGroup>
-        {c.canMark && (
-          <LoadingButton spacing="compact" isLoading={busy === `mark-${c.kind}`} onClick={onMark}>
-            {c.kind === 'intermediate' && c.submittedCount ? 'Mark updated report as sent' : 'Mark as sent'}
-          </LoadingButton>
-        )}
-        {c.canUndo && (
-          <LoadingButton spacing="compact" appearance="subtle" isLoading={busy === `undo-${c.kind}`} onClick={onUndo}>Undo</LoadingButton>
-        )}
-      </ButtonGroup>
-    )}
-  </Stack>
-);
-
 // ------------------------------------------------------------------ the panel
 
 const App = () => {
@@ -302,9 +223,6 @@ const App = () => {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
-  const [overrideOpen, setOverrideOpen] = useState(false);
-  const [reason, setReason] = useState('');
-  const [markForm, setMarkForm] = useState<MarkForm | null>(null);
   const [repeatsVersion, setRepeatsVersion] = useState(0);
 
   const accept = (v: PanelView) => {
@@ -415,106 +333,16 @@ const App = () => {
           {view.service.names.length > 0 && (
             <Text size="small">Affected service: {view.service.names.join(', ')} (from Jira)</Text>
           )}
-          {view.confirmation && (
-            <Stack space="space.075">
-              {view.confirmation.against ? (
-                <Stack space="space.050">
-                  <Inline space="space.050" alignBlock="center">
-                    <Text>Confirmed by</Text>
-                    {view.confirmation.by ? <User accountId={view.confirmation.by} /> : <Text>a person</Text>}
-                    <Text>against Cairn's reading: {view.confirmation.reason}</Text>
-                  </Inline>
-                  <Text size="small">Confirmed as "{VERDICT_NAMES[view.confirmation.verdict]}" on {view.confirmation.atLabel}.
-                    Cairn's reading was "{VERDICT_NAMES[view.confirmation.cairnVerdict]}". The deadlines follow the confirmed verdict.</Text>
-                </Stack>
-              ) : (
-                <Inline space="space.050" alignBlock="center">
-                  <Text>Confirmed as "{VERDICT_NAMES[view.confirmation.verdict]}" by</Text>
-                  {view.confirmation.by ? <User accountId={view.confirmation.by} /> : <Text>a person</Text>}
-                  <Text>on {view.confirmation.atLabel}.</Text>
-                </Inline>
-              )}
-              {!view.confirmation.matchesCurrent && (
-                <SectionMessage appearance="warning">
-                  <Text>The inputs changed after this was confirmed. Cairn now suggests "{v.headline}". Confirm again if you agree.</Text>
-                </SectionMessage>
-              )}
-            </Stack>
-          )}
-          {!overrideOpen && (view.canConfirm || view.canOverride || (view.confirmation && !readOnly)) && (
-            <Stack space="space.075">
-              <ButtonGroup>
-                {view.canConfirm && (
-                  <LoadingButton appearance="primary" isLoading={busy === 'confirm'}
-                    onClick={() => run('confirm', 'confirm', { expected: v.kind }, v.kind === 'major'
-                      ? 'Confirmed as a major incident. The reporting clocks are running.'
-                      : 'Confirmed as not major on its own.')}>
-                    {view.confirmation?.against && view.confirmation.matchesCurrent ? "Confirm Cairn's verdict instead" : 'Confirm classification'}
-                  </LoadingButton>
-                )}
-                {view.canOverride && view.overrideTo && (
-                  <Button appearance="subtle" onClick={() => { setReason(''); setOverrideOpen(true); setNotice(null); }}>
-                    Confirm "{VERDICT_NAMES[view.overrideTo]}" instead
-                  </Button>
-                )}
-                {view.confirmation && !readOnly && (
-                  <LoadingButton appearance="subtle" isLoading={busy === 'withdraw'}
-                    onClick={() => run('withdraw', 'withdraw', {}, 'Confirmation withdrawn.')}>
-                    Withdraw confirmation
-                  </LoadingButton>
-                )}
-              </ButtonGroup>
-              {(view.canConfirm || view.canOverride) && (
-                <Text size="small">Cairn suggests, you decide. Confirming records your name and the time.</Text>
-              )}
-            </Stack>
-          )}
-          {overrideOpen && view.overrideTo && (
-            <Stack space="space.100">
-              <Text>You are confirming "{VERDICT_NAMES[view.overrideTo]}". Cairn's reading is "{v.headline}".
-                {view.overrideTo === 'major'
-                  ? ' The reporting deadlines start when you confirm.'
-                  : ' No reporting deadlines run for this incident on its own.'}</Text>
-              <Label labelFor="override-reason">Why do you disagree with Cairn's reading? (required)</Label>
-              <TextArea id="override-reason" name="override-reason" value={reason} minimumRows={3} maxLength={1000} isRequired
-                onChange={(e) => setReason(String(e.target.value ?? ''))} />
-              <HelperMessage>Saved with your name and the time, and shown on this panel.</HelperMessage>
-              <ButtonGroup>
-                <LoadingButton appearance="primary" isLoading={busy === 'override'} isDisabled={!reason.trim()}
-                  onClick={() => run('override', 'confirm', { expected: v.kind, override: { verdict: view.overrideTo, reason } },
-                    view.overrideTo === 'major'
-                      ? "Confirmed as a major incident against Cairn's reading. The reporting clocks are running."
-                      : "Confirmed as not major on its own, against Cairn's reading.",
-                    () => setOverrideOpen(false))}>
-                  Confirm against Cairn's reading
-                </LoadingButton>
-                <Button appearance="subtle" onClick={() => setOverrideOpen(false)}>Cancel</Button>
-              </ButtonGroup>
-            </Stack>
-          )}
-        </Stack>
-      )}
-
-      {view.clocks && (
-        <Stack space="space.200">
-          <Heading size="xsmall">Reporting deadlines (Delegated Regulation 2025/301, Art. 5)</Heading>
-          {view.clocks.map((c) => (
-            <ClockRow key={c.kind} c={c} zone={view.timeZone} busy={busy}
-              onMark={() => { setNotice(null); setMarkForm({ kind: c.kind as ReportKind, sentAt: view.nowLocal }); }}
-              onUndo={() => run(`undo-${c.kind}`, 'undoSubmitted', { kind: c.kind as ReportKind }, 'Mark removed.')}
-              markForm={markForm?.kind === c.kind ? (
-                <MarkSentForm form={markForm} setForm={setMarkForm} classifiedLabel={view.classifiedLabel} zone={view.timeZone}
-                  busy={busy === `mark-${c.kind}`} onCancel={() => setMarkForm(null)}
-                  onSave={() => run(`mark-${c.kind}`, 'markSubmitted', { kind: markForm.kind, sentAt: markForm.sentAt },
-                    `${c.title} marked as sent.`, () => setMarkForm(null))} />
-              ) : undefined} />
-          ))}
-          <Text size="small">Cairn does not send anything to regulators. "Mark as sent" records when you sent the report.</Text>
+          <DecisionBlock d={view} cairnKind={v.kind} zone={view.timeZone} readOnly={readOnly} busy={busy}
+            act={(key, fn, payload, success, after) => { void run(key, fn, payload, success, after); }}
+            actions={{ confirm: 'confirm', withdraw: 'withdraw', mark: 'markSubmitted', undo: 'undoSubmitted' }}
+            payload={{}} keyPrefix="" subject="This incident" />
         </Stack>
       )}
 
       {view.group && (
         <GroupSection group={view.group} currentKey={view.issueKey} canUnlink={view.canLinkProblem}
+          decision={<GroupDecisionSummary group={view.group} zone={view.timeZone} />}
           blockedReason={view.linkBlockedReason} busy={busy === 'unlink'}
           onUnlink={readOnly ? undefined : () => run('unlink', 'unlinkProblem', {}, 'Removed from the group. The link to the Problem is gone.',
             () => setRepeatsVersion((n) => n + 1))} />
