@@ -22,6 +22,9 @@ modules:
         - path: rootCause
           type: string
           searchAlias: cairnRootCause
+        - path: version
+          type: number
+          searchAlias: cairnVersion
   scheduledTrigger:
     - key: cairn-daily-check
       function: daily-check

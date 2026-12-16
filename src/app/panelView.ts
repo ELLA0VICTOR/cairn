@@ -68,6 +68,7 @@ export interface ConfirmationView {
 export interface PanelView {
   mode: PanelMode;
   issueKey: string;
+  issueId: string;
   projectKey: string;
   workTypeName: string;
   timeZone: string;
@@ -102,6 +103,7 @@ export interface PanelView {
 export interface PanelInputs {
   mode: PanelMode;
   issueKey: string;
+  issueId?: string;
   projectKey: string;
   workTypeName: string;
   fields: IssueFieldsForPrefill;
@@ -227,6 +229,7 @@ export function buildPanelView(i: PanelInputs): PanelView {
   const base = {
     mode: i.mode,
     issueKey: i.issueKey,
+    issueId: i.issueId ?? '',
     projectKey: i.projectKey,
     workTypeName: i.workTypeName,
     timeZone: zone,

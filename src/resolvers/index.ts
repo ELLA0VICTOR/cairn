@@ -30,6 +30,7 @@ import {
   JiraError, createIssue, createLink, deleteLink, getFields, getGlobalPermissions, getIssue, getIssueLinks, getLinkTypes,
   deleteIssue, getProject, getProjectPermissions, getProjectWorkTypes, getProperty, searchJql, setProperty, type IssueJson,
 } from '../backend/jira';
+import { loadRecord, saveRecord } from '../backend/records';
 import { assess, loadAllGroups, loadGroupMembers, loadGroupRecord, scoreAndSave, type LoadedMember } from '../backend/groups';
 import { addAudit, loadHolidays, loadProfile, loadSpaceSettings, queryAll, setVerified } from '../backend/store';
 import { HEARTBEAT_KEY, type Heartbeat } from '../phase0';
@@ -112,7 +113,8 @@ async function loadPanel(ctx: Ctx, fresh: LoadedMember[] = []): Promise<PanelLoa
   const mode: PanelMode = project.projectTypeKey !== 'service_desk'
     ? 'not_jsm'
     : isIncidentWorkType(type, settings.incidentWorkTypeIds) ? 'ready' : 'not_incident';
-  const stored = asStored(rawStored);
+  if (!issue.id) throw new Error('Work item has no id');
+  const stored = await loadRecord(issueKey, issue.id, rawStored ?? null);
   const now = nowISO();
   let group: PanelView['group'];
   if (mode === 'ready' && stored?.rootCause && ISSUE_KEY.test(stored.rootCause)) {
@@ -125,7 +127,7 @@ async function loadPanel(ctx: Ctx, fresh: LoadedMember[] = []): Promise<PanelLoa
     group = groupView(result, members.map((m) => ({ key: m.key, summary: m.summary })), occurred, profile.timeZone, record);
   }
   const view = buildPanelView({
-    mode, issueKey, projectKey: project.key, workTypeName: type.name, fields: issue.fields, stored, profile,
+    mode, issueKey, issueId: issue.id, projectKey: project.key, workTypeName: type.name, fields: issue.fields, stored, profile,
     profileSaved: saved, holidays, canEdit: perms.EDIT_ISSUES === true,
     canCreate: perms.CREATE_ISSUES === true, canLink: perms.LINK_ISSUES === true,
     service: affectedService(issue.fields, servicesField?.id), now, group,
@@ -133,9 +135,12 @@ async function loadPanel(ctx: Ctx, fresh: LoadedMember[] = []): Promise<PanelLoa
   return { view, stored, zone: profile.timeZone, profile, issue, incidentTypeIds: settings.incidentWorkTypeIds };
 }
 
-/** Write the issue property, read it back, retry once. */
-async function saveStored(issueKey: string, value: StoredClassification): Promise<Reply<null>> {
-  const r = await writeVerified(value, (v) => setProperty(issueKey, v), () => getProperty(issueKey));
+/**
+ * Write the record: account IDs to KVS people:{issueId}, the rest to the issue property; both read back, one retry.
+ * `replacePeople`: the value was loaded with its people merged in (the panel), so a missing ID was removed.
+ */
+async function saveStored(issueKey: string, issueId: string, value: StoredClassification, replacePeople = true): Promise<Reply<null>> {
+  const r = await saveRecord(issueKey, issueId, value, { replacePeople });
   if (!r.ok) {
     return { ok: false, error: `Cairn could not save to ${issueKey} after two tries: ${r.error} Nothing else was changed. Retry.` };
   }
@@ -158,7 +163,7 @@ resolver.define('saveInputs', ({ payload, context }) => guard<PanelView>(async (
     return { ok: false, error: 'Some inputs need fixing first.', fieldErrors: result.errors as Record<string, string> };
   }
   const value: StoredClassification = { ...result.classification, updatedAt: nowISO(), updatedBy: ctx.accountId };
-  const saved = await saveStored(view.issueKey, value);
+  const saved = await saveStored(view.issueKey, view.issueId, value);
   if (!saved.ok) return saved;
   await audit({ at: value.updatedAt!, by: ctx.accountId ?? '', action: 'save_inputs', issueKey: view.issueKey, detail: 'Saved incident inputs' });
   const self: LoadedMember = { key: view.issueKey, summary: '', projectKey: view.projectKey, stored: value };
@@ -182,7 +187,7 @@ function action(name: string,
     const r = apply(stored, payload ?? {}, ctx, zone, now);
     if (!r.ok) return { ok: false, error: r.error };
     if (r.changed) {
-      const saved = await saveStored(view.issueKey, r.value);
+      const saved = await saveStored(view.issueKey, view.issueId, r.value);
       if (!saved.ok) return saved;
       await audit({ at: now, by: ctx.accountId, action: auditAction, issueKey: view.issueKey, ...describe(payload ?? {}, r.value, zone) });
     }
@@ -356,8 +361,8 @@ resolver.define('linkProblem', ({ payload, context }) => guard<LinkOutcome>(asyn
   if (!linkType.type) return { ok: false, error: 'This site has no "Problem/Incident" or "Relates" link type, so Cairn cannot link the incidents.' };
 
   const members: LoadedMember[] = [
-    { key: view.issueKey, summary: String(issue.fields.summary ?? ''), projectKey: project.key, stored },
-    ...found.map((f) => ({ key: f.key, summary: String(f.fields.summary ?? ''), projectKey: project.key, stored: asStored(f.properties?.[PROPERTY_KEY]) })),
+    { key: view.issueKey, id: view.issueId, summary: String(issue.fields.summary ?? ''), projectKey: project.key, stored },
+    ...found.map((f) => ({ key: f.key, id: f.id, summary: String(f.fields.summary ?? ''), projectKey: project.key, stored: asStored(f.properties?.[PROPERTY_KEY]) })),
   ];
   const roots = [...new Set(members.map((m) => m.stored?.rootCause).filter((r): r is string => !!r))];
   if (roots.length > 1) {
@@ -396,7 +401,7 @@ resolver.define('linkProblem', ({ payload, context }) => guard<LinkOutcome>(asyn
       continue;
     }
     const value: StoredClassification = { ...(m.stored ?? { version: 1 }), rootCause: problemKey };
-    const saved = await saveStored(m.key, value);
+    const saved = await saveStored(m.key, m.id!, value, m.key === view.issueKey);
     if (!saved.ok) { failed.push({ key: m.key, error: `linked, but Cairn could not record the root cause: ${saved.error}` }); continue; }
     linked.push(m.key);
     fresh.push({ ...m, stored: value });
@@ -421,7 +426,7 @@ resolver.define('unlinkProblem', ({ context }) => guard<PanelView>(async () => {
   const links = (await getIssueLinks(view.issueKey)).filter((l) => l.inwardIssue?.key === rc || l.outwardIssue?.key === rc);
   for (const l of links) await deleteLink(l.id);
   const { rootCause: _r, ...rest } = stored;
-  const saved = await saveStored(view.issueKey, rest);
+  const saved = await saveStored(view.issueKey, view.issueId, rest);
   if (!saved.ok) return { ok: false, error: `The link to ${rc} was removed, but ${saved.error}` };
   await audit({ at: nowISO(), by: ctx.accountId ?? '', action: 'unlink_problem', issueKey: view.issueKey,
     detail: `Removed ${view.issueKey} from the group under ${rc} (${links.length} link${links.length === 1 ? '' : 's'} removed)` });
@@ -656,15 +661,15 @@ resolver.define('loadDemo', ({ context }) => guard<ProjectPageData>(async () => 
 
   // 2. The incidents.
   const made = await Promise.allSettled(DEMO_INCIDENTS.map((d) => createIssue(demoIncidentFields(d, project.id, incidentType.id))));
-  const incidents: { d: (typeof DEMO_INCIDENTS)[number]; key: string }[] = [];
-  made.forEach((r, i) => { if (r.status === 'fulfilled') { record.keys.push(r.value.key); incidents.push({ d: DEMO_INCIDENTS[i], key: r.value.key }); } });
+  const incidents: { d: (typeof DEMO_INCIDENTS)[number]; key: string; id: string }[] = [];
+  made.forEach((r, i) => { if (r.status === 'fulfilled') { record.keys.push(r.value.key); incidents.push({ d: DEMO_INCIDENTS[i], key: r.value.key, id: r.value.id }); } });
   if (made.some((r) => r.status === 'rejected')) return fail(`Cairn could not create every demo incident: ${made.map(settledError).filter(Boolean)[0]}`);
   await save();
 
   // 3. Each incident's classification, then its link to the Problem.
-  const wrote = await Promise.allSettled(incidents.map(async ({ d, key }) => {
+  const wrote = await Promise.allSettled(incidents.map(async ({ d, key, id }) => {
     const value = demoClassification(d, record.problems);
-    const saved = await saveStored(key, value);
+    const saved = await saveStored(key, id, value, false);
     if (!saved.ok) throw new Error(saved.error);
     if (value.rootCause) await createLink(linkType.id, value.rootCause, key);
     return { key, value };

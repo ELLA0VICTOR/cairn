@@ -41,6 +41,7 @@ async function call<T>(r: Route, init?: { method?: string; body?: unknown }, as:
 }
 
 export interface IssueJson {
+  id?: string;
   key: string;
   fields: {
     issuetype?: { id: string; name: string; subtask?: boolean };

@@ -8,6 +8,7 @@ import { searchJql, type Actor, type SearchIssue } from './jira';
 
 export interface LoadedMember {
   key: string;
+  id?: string;
   summary: string;
   projectKey?: string;
   stored?: StoredClassification;
@@ -15,6 +16,7 @@ export interface LoadedMember {
 
 const toMember = (i: SearchIssue): LoadedMember => ({
   key: i.key,
+  id: i.id,
   summary: typeof i.fields.summary === 'string' ? i.fields.summary : '',
   projectKey: i.fields.project?.key,
   stored: asStored(i.properties?.[PROPERTY_KEY]),

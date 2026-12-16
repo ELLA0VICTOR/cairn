@@ -5,11 +5,13 @@ import { kvs } from '@forge/kvs';
 import { KVS, asStored, type AuditEntry } from '../app/model';
 import { eraseField, eraseFromAudit, eraseFromClassification, isReportable, noteAccount, reportDue, type AccountIndex } from '../app/privacy';
 import type { DemoCreated } from '../demo/plan';
+import { PEOPLE_FIELDS, type People } from '../app/people';
 import { getProperty, setProperty } from './jira';
 import { queryAll } from './store';
 
 async function eraseAccount(index: AccountIndex): Promise<void> {
   const id = index.accountId;
+  // Older records kept IDs in the issue property; check those work items too.
   for (const issueKey of index.issues) {
     try {
       const stored = asStored(await getProperty(issueKey, 'app'));
@@ -20,6 +22,14 @@ async function eraseAccount(index: AccountIndex): Promise<void> {
       // A deleted work item takes its property with it.
       console.error(`cairn privacy: could not check ${issueKey}`, e instanceof Error ? e.message : e);
     }
+  }
+  // Where IDs live now: KVS people:{issueId}.
+  for (const { key, value } of await queryAll<People>('people:')) {
+    let next: People = value;
+    for (const f of PEOPLE_FIELDS) if (next[f] === id) next = eraseField(next, f, id).value;
+    if (next === value) continue;
+    if (PEOPLE_FIELDS.some((f) => next[f] !== undefined)) await kvs.set(key, next as never);
+    else await kvs.delete(key);
   }
   for (const { key, value } of await queryAll<AuditEntry>('audit:')) {
     const r = eraseFromAudit(value, id);

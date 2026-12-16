@@ -17,6 +17,7 @@ export const KVS = {
   demoCreated: 'demo:created',
   account: (accountId: string) => `accounts:${accountId}`,
   privacyLastRun: 'privacy:lastRun',
+  people: (issueId: string) => `people:${issueId}`,
 } as const;
 
 /** Issue property `cairn` (SPEC 6.2) plus what a person records after confirming. */
@@ -24,7 +25,8 @@ export interface StoredClassification extends Classification {
   version: 1;
   /** Fields pre-filled from Jira and not changed by a person since. Shown as "from Jira". */
   fromJira?: string[];
-  classifiedBy?: string; // accountId of the person who pressed "Confirm classification"
+  /** Account ID of the person who pressed "Confirm classification". Kept in KVS people:{issueId}, never in the property. */
+  classifiedBy?: string;
   classifiedAt?: ISO;
   verdict?: VerdictKind; // the verdict that person confirmed
   /** Cairn's verdict at the moment of confirming. Differs from `verdict` when the person overrode it. */
