@@ -2,7 +2,7 @@
 // One component for a single incident (panel) and for a recurring group (project page group card).
 import React, { useState } from 'react';
 import {
-  Box, Button, ButtonGroup, DatePicker, Heading, HelperMessage, Inline, Label, LoadingButton, Lozenge, SectionMessage,
+  Box, Button, DatePicker, Heading, HelperMessage, Inline, Label, LoadingButton, Lozenge, SectionMessage,
   Stack, Text, TextArea, TimePicker, User,
 } from '@forge/react';
 import type { LocalDateTime } from '../app/form';
@@ -52,10 +52,10 @@ const MarkSentForm = ({ form, setForm, classifiedLabel, zone, busy, onSave, onCa
       Filled in with now. You can enter an earlier time, but not a future one, and not before the classification was
       confirmed{classifiedLabel ? ` (${classifiedLabel})` : ''}. The next deadline runs from this time.
     </HelperMessage>
-    <ButtonGroup>
+    <Inline space="space.100" alignBlock="center">
       <LoadingButton appearance="primary" spacing="compact" isLoading={busy} onClick={onSave}>Save sent time</LoadingButton>
       <Button appearance="subtle" spacing="compact" onClick={onCancel}>Cancel</Button>
-    </ButtonGroup>
+    </Inline>
   </Stack>
 );
 
@@ -75,14 +75,14 @@ export const ClockRow = ({ c, zone, busy, onMark, onUndo, markForm }: {
     {c.notes.map((n, i) => <Text key={i} size="small">{n}</Text>)}
     {markForm}
     {!markForm && onMark && onUndo && (c.canMark || c.canUndo) && (
-      <ButtonGroup>
+      <Inline space="space.100" alignBlock="center">
         {c.canMark && (
           <LoadingButton spacing="compact" isLoading={!!busy} onClick={onMark}>
             {c.kind === 'intermediate' && c.submittedCount ? 'Mark updated report as sent' : 'Mark as sent'}
           </LoadingButton>
         )}
         {c.canUndo && <Button spacing="compact" appearance="subtle" onClick={onUndo}>Undo</Button>}
-      </ButtonGroup>
+      </Inline>
     )}
   </Stack>
 );
@@ -141,7 +141,7 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
       )}
       {!overrideOpen && (d.canConfirm || d.canOverride || (c && !readOnly)) && (
         <Stack space="space.075">
-          <ButtonGroup>
+          <Inline space="space.100" alignBlock="center">
             {d.canConfirm && (
               <LoadingButton appearance="primary" isLoading={busy === k('confirm')}
                 onClick={() => act(k('confirm'), actions.confirm, { ...payload, expected: cairnKind }, cairnKind === 'major'
@@ -161,7 +161,7 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
                 Withdraw confirmation
               </LoadingButton>
             )}
-          </ButtonGroup>
+          </Inline>
           {(d.canConfirm || d.canOverride) && <Text size="small">Cairn suggests, you decide. Confirming records your name and the time.</Text>}
         </Stack>
       )}
@@ -173,7 +173,7 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
           <TextArea id={`${keyPrefix}override-reason`} name={`${keyPrefix}override-reason`} value={reason} minimumRows={3} maxLength={1000} isRequired
             onChange={(e) => setReason(String(e.target.value ?? ''))} />
           <HelperMessage>Saved with your name and the time, and shown here.</HelperMessage>
-          <ButtonGroup>
+          <Inline space="space.100" alignBlock="center">
             <LoadingButton appearance="primary" isLoading={busy === k('override')} isDisabled={!reason.trim()}
               onClick={() => act(k('override'), actions.confirm, { ...payload, expected: cairnKind, override: { verdict: d.overrideTo, reason } },
                 d.overrideTo === 'major'
@@ -183,7 +183,7 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
               Confirm against Cairn's reading
             </LoadingButton>
             <Button appearance="subtle" onClick={() => setOverrideOpen(false)}>Cancel</Button>
-          </ButtonGroup>
+          </Inline>
         </Stack>
       )}
       {d.clocks && (

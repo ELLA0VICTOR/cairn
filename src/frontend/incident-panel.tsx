@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, ButtonGroup, Checkbox, List, ListItem, DatePicker, ErrorMessage, Heading, HelperMessage, Inline, Label, LoadingButton,
+  Box, Button, Checkbox, List, ListItem, DatePicker, ErrorMessage, Heading, HelperMessage, Inline, Label, LoadingButton,
   Lozenge, RadioGroup, SectionMessage, Select, Spinner, Stack, Text, Textfield, TimePicker,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -203,10 +203,10 @@ const IncidentForm = (p: FieldProps & { view: PanelView; onSave: () => void; onC
       </Section>
 
       {!p.readOnly && (
-        <ButtonGroup>
+        <Inline space="space.100" alignBlock="center">
           <LoadingButton appearance="primary" isLoading={p.saving} onClick={p.onSave}>Save inputs</LoadingButton>
           {p.onCancel && <Button appearance="subtle" onClick={p.onCancel}>Cancel</Button>}
-        </ButtonGroup>
+        </Inline>
       )}
     </Stack>
   );
