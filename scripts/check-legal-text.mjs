@@ -1,10 +1,10 @@
-// Developer check (not part of the app): compares every DORA line in
+// Developer check (not part of the app): compares every DORA and NIS2 line in
 // docs/LEGAL-TEXT.md with the official English Official Journal text,
 // fetched from the EU Publications Office (Cellar), which serves the same
 // documents as EUR-Lex. Exit code 1 if any line differs.
 //
 // Run: npm run check:legal
-// Normalised before comparing: whitespace, curly quotes, dashes, HTML entities.
+// Normalised before comparing: whitespace, curly quotes, dashes, HTML entities, spaces inside footnote markers.
 // Wording, numbers and punctuation must match exactly.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCES = {
   '2024/1772': 'https://publications.europa.eu/resource/celex/32024R1772',
   '2025/301': 'https://publications.europa.eu/resource/celex/32025R0301',
+  '2024/2690': 'https://publications.europa.eu/resource/celex/32024R2690',
+  '2022/2555': 'https://publications.europa.eu/resource/celex/32022L2555',
 };
 
 const decode = (s) =>
@@ -33,6 +35,7 @@ const norm = (s) =>
     .replace(/[–—]/g, '-')
     .replace(/ | | /g, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/\( (\d+) \)/g, '($1)') // footnote markers: "( 10 )" in the HTML, "(10)" in print
     .trim();
 
 const fetchOfficial = async (url) => {
@@ -57,8 +60,10 @@ let differ = 0;
 md.forEach((raw, i) => {
   if (raw.startsWith('## Regulation (EU) 2024/1772')) current = '2024/1772';
   else if (raw.startsWith('## Regulation (EU) 2025/301')) current = '2025/301';
-  else if (raw.startsWith('## Regulation (EU) 2024/2690')) current = null; // NIS2: paraphrase, not checked
-  if (!current || !raw.trim() || raw.startsWith('#') || raw.startsWith('---')) return;
+  else if (raw.startsWith('## Commission Implementing Regulation (EU) 2024/2690')) current = '2024/2690';
+  else if (raw.startsWith('## Directive (EU) 2022/2555')) current = '2022/2555';
+  // Our own note under each heading ("Copied on ...") is not law text.
+  if (!current || !raw.trim() || raw.startsWith('#') || raw.startsWith('---') || raw.startsWith('Copied on ')) return;
   checked++;
   const line = norm(raw);
   const hay = texts[current];
@@ -77,5 +82,5 @@ md.forEach((raw, i) => {
   console.log(`  official: ...${at >= 0 ? hay.slice(at + Math.max(0, lo - 40), at + lo + 80) : '(not found)'}`);
 });
 
-console.log(`\nChecked ${checked} DORA lines: ${checked - differ} match the Official Journal exactly, ${differ} differ.`);
+console.log(`\nChecked ${checked} DORA and NIS2 lines: ${checked - differ} match the Official Journal exactly, ${differ} differ.`);
 process.exit(differ ? 1 : 0);
