@@ -1,6 +1,7 @@
 // SPEC 6.1 / 8.1: checking an entity profile before it is saved. Pure.
 import { DateTime, IANAZone } from 'luxon';
-import type { Profile } from '../rules';
+import type { Nis2ProviderType, Profile } from '../rules';
+import { PROVIDER_NAMES } from '../rules/nis2';
 import { DEFAULT_PROFILE, ENTITY_TYPES, MEMBER_STATES } from './model';
 
 export interface ProfileCheck {
@@ -18,10 +19,23 @@ export function validateProfile(input: unknown): ProfileCheck {
   const entityType = ENTITY_TYPES.find((e) => e.value === p.entityType)?.value;
   if (!entityType) errors.entityType = 'Pick an entity type.';
   const flag = (k: keyof Profile) => p[k] === true;
+  // Directive 2022/2555 recital 28: DORA applies instead of NIS2 to financial entities, so a profile picks one.
+  const regime = p.regime === 'nis2' ? 'nis2' : 'dora';
+  const types = Array.isArray(p.nis2ProviderTypes)
+    ? [...new Set(p.nis2ProviderTypes.filter((t): t is Nis2ProviderType => typeof t === 'string' && t in PROVIDER_NAMES))]
+    : [];
+  let turnover: number | undefined;
+  if (p.nis2AnnualTurnoverEUR !== undefined && p.nis2AnnualTurnoverEUR !== null && p.nis2AnnualTurnoverEUR !== '') {
+    const n = Number(p.nis2AnnualTurnoverEUR);
+    if (!Number.isFinite(n) || n < 0) errors.nis2AnnualTurnoverEUR = 'Enter the turnover in EUR as a number of zero or more, or leave it empty.';
+    else turnover = n;
+  }
+  if (regime === 'nis2' && types.length === 0) errors.nis2ProviderTypes = 'Pick at least one provider type (Implementing Regulation 2024/2690, Art. 1).';
   if (Object.keys(errors).length > 0) return { errors };
   return {
     errors: {},
     profile: {
+      ...(regime === 'nis2' ? { regime, nis2ProviderTypes: types, ...(turnover !== undefined ? { nis2AnnualTurnoverEUR: turnover } : {}) } : {}),
       memberState,
       timeZone,
       entityType: entityType!,

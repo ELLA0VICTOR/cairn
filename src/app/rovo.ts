@@ -4,12 +4,20 @@
 import type { GroupView } from './groups';
 import type { ClockView, ConfirmationView, PanelView, ThresholdView } from './panelView';
 import type { ReadingNote } from './readings';
+import type { Regime } from '../rules/types';
 
 export const ENGINE_LINE = "Cairn's rules engine decided this.";
 export const DRAFT_LABEL = 'Draft for your review. Cairn does not send anything to regulators.';
 const SUGGESTION_LINE = 'These are suggestions. A person decides whether incidents share a root cause and links them under a Problem.';
 
-const VERDICT_WORDS = { major: 'major incident', not_major: 'not major', insufficient: 'not enough data to decide' } as const;
+const verdictWords = (regime?: Regime) => (regime === 'nis2'
+  ? { major: 'significant incident', not_major: 'not significant', insufficient: 'not enough data to decide' }
+  : { major: 'major incident', not_major: 'not major', insufficient: 'not enough data to decide' });
+
+const LAW = {
+  dora: { incident: 'Delegated Regulation 2024/1772, Art. 8 and 9', group: 'Delegated Regulation 2024/1772, Art. 8(2)', clocks: 'Delegated Regulation 2025/301' },
+  nis2: { incident: 'Implementing Regulation 2024/2690, Arts. 3 to 14', group: 'Implementing Regulation 2024/2690, Art. 4', clocks: 'Directive 2022/2555' },
+} as const;
 
 const thresholds = (list: ThresholdView[]) => list.map((t) => ({
   threshold: t.title,
@@ -20,19 +28,19 @@ const thresholds = (list: ThresholdView[]) => list.map((t) => ({
   ...(t.missing.length ? { missing: t.missing } : {}),
 }));
 
-const confirmation = (c?: ConfirmationView) => (c ? {
-  confirmedVerdict: VERDICT_WORDS[c.verdict],
+const confirmation = (c: ConfirmationView | undefined, regime: Regime) => (c ? {
+  confirmedVerdict: verdictWords(regime)[c.verdict],
   confirmedAt: c.atLabel,
   confirmedBy: 'a person in Jira (see the Cairn panel)',
-  cairnVerdictAtConfirmation: VERDICT_WORDS[c.cairnVerdict],
+  cairnVerdictAtConfirmation: verdictWords(regime)[c.cairnVerdict],
   ...(c.against ? { againstCairn: true, reason: c.reason } : {}),
   ...(c.matchesCurrent ? {} : { note: "Cairn's verdict changed after this was confirmed; a person needs to confirm again." }),
 } : { confirmedVerdict: null, note: 'Not confirmed by a person yet. No reporting clock runs until a person confirms.' });
 
-const clocks = (list: ClockView[] | undefined, zone: string) => (list ?? []).map((c) => ({
+const clocks = (list: ClockView[] | undefined, zone: string, regime: Regime) => (list ?? []).map((c) => ({
   report: c.title,
   status: c.status.replace('_', ' '),
-  ...(c.basis ? { basis: `Delegated Regulation 2025/301 ${c.basis}` } : {}),
+  ...(c.basis ? { basis: `${LAW[regime].clocks} ${c.basis}` } : {}),
   ...(c.dueLabel ? { due: `${c.dueLabel} (${zone})` } : {}),
   ...(c.rawDueLabel ? { movedFrom: c.rawDueLabel } : {}),
   ...(c.submittedLabel ? { markedAsSentByAPerson: `${c.submittedLabel}: a person in Jira recorded that they sent this report` } : {}),
@@ -50,15 +58,16 @@ export function explainIncident(view: PanelView) {
   return {
     issueKey: view.issueKey,
     decidedBy: ENGINE_LINE,
-    law: 'Delegated Regulation 2024/1772, Art. 8 and 9',
+    rules: view.regime === 'nis2' ? 'NIS2' : 'DORA',
+    law: LAW[view.regime].incident,
     verdict: v.headline,
     reason: v.reason,
-    criticalServicesAffected: v.criticalServices,
+    ...(view.regime === 'nis2' ? {} : { criticalServicesAffected: v.criticalServices }),
     ...(v.estimate ? { estimate: 'Some figures are estimates, so this may change.' } : {}),
     missingInputs: v.missing,
     thresholds: thresholds(v.thresholds),
-    personDecision: confirmation(view.confirmation),
-    reportingClocks: clocks(view.clocks, view.timeZone),
+    personDecision: confirmation(view.confirmation, view.regime),
+    reportingClocks: clocks(view.clocks, view.timeZone, view.regime),
     ...(view.group ? { recurringGroup: { problem: view.group.rootCause, status: view.group.headline, line: view.group.line } } : {}),
     ourReadings: readings(view.readings),
   };
@@ -69,7 +78,8 @@ export function explainGroup(g: GroupView, zone: string) {
   return {
     group: g.rootCause,
     decidedBy: ENGINE_LINE,
-    law: 'Delegated Regulation 2024/1772, Art. 8(2)',
+    rules: g.regime === 'nis2' ? 'NIS2' : 'DORA',
+    law: LAW[g.regime].group,
     status: g.headline,
     reason: g.reason,
     ...(g.windowLabel ? { testedTogether: g.windowLabel } : {}),
@@ -77,11 +87,11 @@ export function explainGroup(g: GroupView, zone: string) {
       key: m.key, summary: m.summary, occurred: m.occurredLabel, ownVerdict: m.verdict,
       counted: m.inWindow, ...(m.incomplete ? { missingData: true } : {}), ...(m.note ? { note: m.note } : {}),
     })),
-    criticalServicesAffected: g.criticalServices,
+    ...(g.regime === 'nis2' ? {} : { criticalServicesAffected: g.criticalServices }),
     thresholds: thresholds(g.thresholds),
     ...(g.awareLabel ? { awareSince: `${g.awareLabel} (${zone})` } : {}),
-    personDecision: confirmation(g.decision?.confirmation),
-    reportingClocks: clocks(g.decision?.clocks, zone),
+    personDecision: confirmation(g.decision?.confirmation, g.regime),
+    reportingClocks: clocks(g.decision?.clocks, zone, g.regime),
     ourReadings: readings(g.readings),
   };
 }
@@ -120,7 +130,7 @@ export function draftInitialNotification(g: GroupView, services: Record<string, 
       decidedBy: ENGINE_LINE,
       cairnReading: g.headline,
       reason: g.reason,
-      personDecision: confirmation(confirmed),
+      personDecision: confirmation(confirmed, g.regime),
     },
     whatHappened: {
       summary: `${counted.length} incident${counted.length === 1 ? '' : 's'} with the same root cause (Problem ${g.rootCause})${g.windowLabel ? ` between ${g.windowLabel}` : ''}.`,
@@ -129,7 +139,7 @@ export function draftInitialNotification(g: GroupView, services: Record<string, 
     servicesAffected: allServices.length ? allServices : ['To complete: no affected services recorded in Jira.'],
     incidents: counted.map((m) => ({ key: m.key, summary: m.summary, occurred: m.occurredLabel })),
     thresholdsMet: g.thresholds.filter((t) => t.result === 'met').map((t) => ({ threshold: t.title, article: t.article, details: t.details })),
-    reportingClocks: clocks(g.decision?.clocks, zone),
-    ...(confirmed?.verdict === 'major' ? {} : { warning: 'No person has confirmed this group as a major incident in Cairn yet.' }),
+    reportingClocks: clocks(g.decision?.clocks, zone, g.regime),
+    ...(confirmed?.verdict === 'major' ? {} : { warning: `No person has confirmed this group as ${g.regime === 'nis2' ? 'a significant' : 'a major'} incident in Cairn yet.` }),
   };
 }

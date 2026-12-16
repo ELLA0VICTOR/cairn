@@ -54,7 +54,7 @@ export const dailyCheck = async (): Promise<void> => {
   let summary = '';
   try {
     const r = await runCheck(now);
-    summary = `${r.groups} groups scored${r.newly.length ? `, newly meeting Art. 8(2): ${r.newly.join(', ')}` : ''}${r.logged ? ', monthly log written' : ''}`;
+    summary = `${r.groups} groups scored${r.newly.length ? `, newly meeting the recurring-incident rule: ${r.newly.join(', ')}` : ''}${r.logged ? ', monthly log written' : ''}`;
   } catch (e) {
     summary = `failed: ${e instanceof Error ? e.message : String(e)}`;
     console.error('cairn-daily-check failed', summary);

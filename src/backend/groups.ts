@@ -1,7 +1,7 @@
 // Loading, scoring and saving recurring-incident groups. Members are the incidents whose `cairn` property
 // names the Problem as rootCause (found with the JQL alias cairnRootCause from the manifest).
 import { kvs } from '@forge/kvs';
-import { assessRecurringGroup, type Profile, type RecurringResult } from '../rules';
+import { assessGroupFor, type Profile, type RecurringResult } from '../rules';
 import { ISSUE_KEY, newlyMeets, scoreGroupRecord, type GroupRecord, type ScoredBy } from '../app/groups';
 import { KVS, PROPERTY_KEY, asStored, type StoredClassification } from '../app/model';
 import { searchJql, type Actor, type SearchIssue } from './jira';
@@ -45,7 +45,7 @@ export async function loadAllGroups(jqlScope: string | undefined, as: Actor): Pr
 }
 
 export const assess = (rootCause: string, members: LoadedMember[], profile: Profile, now: string): RecurringResult =>
-  assessRecurringGroup(rootCause, members.filter((m) => m.stored).map((m) => ({ key: m.key, classification: m.stored! })), profile, now);
+  assessGroupFor(rootCause, members.filter((m) => m.stored).map((m) => ({ key: m.key, classification: m.stored! })), profile, now);
 
 export const loadGroupRecord = async (rootCause: string) => (await kvs.get(KVS.group(rootCause))) as GroupRecord | undefined;
 

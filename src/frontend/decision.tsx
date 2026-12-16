@@ -9,15 +9,13 @@ import type { LocalDateTime } from '../app/form';
 import { router } from '@forge/bridge';
 import type { GroupView } from '../app/groups';
 import type { ClockView, DecisionView } from '../app/panelView';
+import { textFor } from '../app/regimeText';
 import type { VerdictKind } from '../rules/types';
 
 export type ReportKind = 'initial' | 'intermediate' | 'final';
 
-export const VERDICT_NAMES: Record<VerdictKind, string> = {
-  major: 'Major incident',
-  not_major: 'Not major on its own',
-  insufficient: 'Not enough data',
-};
+/** Verdict names for the regime in the entity profile ("Major incident" / "Significant incident"). */
+const namesFor = (d: { regime?: DecisionView['regime'] }) => textFor(d.regime).verdicts;
 
 export const clockLozenge = (s: ClockView['status']) => ({
   not_started: <Lozenge appearance="default">not started</Lozenge>,
@@ -92,6 +90,7 @@ type DecisionCore = Omit<DecisionView, 'readings' | 'cairnKind' | 'canEdit'>;
 export const ConfirmedLine = ({ d, subject }: { d: DecisionCore; subject: string }) => {
   const c = d.confirmation;
   if (!c) return null;
+  const VERDICT_NAMES = namesFor(d);
   return c.against ? (
     <Stack space="space.050">
       <Inline space="space.050" alignBlock="center">
@@ -127,6 +126,8 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
   const [markForm, setMarkForm] = useState<MarkForm | null>(null);
   const k = (s: string) => `${keyPrefix}${s}`;
   const c = d.confirmation;
+  const t = textFor(d.regime);
+  const VERDICT_NAMES = t.verdicts;
   return (
     <Stack space="space.200">
       {c && (
@@ -145,8 +146,8 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
             {d.canConfirm && (
               <LoadingButton appearance="primary" isLoading={busy === k('confirm')}
                 onClick={() => act(k('confirm'), actions.confirm, { ...payload, expected: cairnKind }, cairnKind === 'major'
-                  ? `${subject} confirmed as a major incident. The reporting clocks are running.`
-                  : `${subject} confirmed as not major.`)}>
+                  ? `${subject} confirmed as ${t.anIncident}. The reporting clocks are running.`
+                  : `${subject} confirmed as not ${t.adj}.`)}>
                 {c?.against && c.matchesCurrent ? "Confirm Cairn's verdict instead" : 'Confirm classification'}
               </LoadingButton>
             )}
@@ -177,8 +178,8 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
             <LoadingButton appearance="primary" isLoading={busy === k('override')} isDisabled={!reason.trim()}
               onClick={() => act(k('override'), actions.confirm, { ...payload, expected: cairnKind, override: { verdict: d.overrideTo, reason } },
                 d.overrideTo === 'major'
-                  ? `${subject} confirmed as a major incident against Cairn's reading. The reporting clocks are running.`
-                  : `${subject} confirmed as not major, against Cairn's reading.`,
+                  ? `${subject} confirmed as ${t.anIncident} against Cairn's reading. The reporting clocks are running.`
+                  : `${subject} confirmed as not ${t.adj}, against Cairn's reading.`,
                 () => setOverrideOpen(false))}>
               Confirm against Cairn's reading
             </LoadingButton>
@@ -188,7 +189,7 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
       )}
       {d.clocks && (
         <Stack space="space.200">
-          <Heading size="xsmall">Reporting deadlines (Delegated Regulation 2025/301, Art. 5)</Heading>
+          <Heading size="xsmall">{t.clocksHeading}</Heading>
           {d.clocks.map((clock) => (
             <ClockRow key={clock.kind} c={clock} zone={zone} busy={busy === k(`mark-${clock.kind}`)}
               onMark={() => setMarkForm({ kind: clock.kind as ReportKind, sentAt: d.nowLocal })}

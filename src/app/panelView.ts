@@ -2,9 +2,10 @@
 // The backend gathers the inputs (issue, property, profile, permissions) and passes `now`.
 import { DateTime } from 'luxon';
 import {
-  classifyIncident, computeClocks, recurringRuleApplies,
-  type Clock, type Profile, type ThresholdResult, type Verdict, type VerdictKind,
+  classifyFor, clocksFor, recurringRuleApplies, regimeOf,
+  type Clock, type Nis2ProviderType, type Profile, type Regime, type ThresholdResult, type Verdict, type VerdictKind,
 } from '../rules';
+import { textFor } from './regimeText';
 import { isoToLocal, toFormValues, type FormValues, type LocalDateTime } from './form';
 import type { GroupView } from './groups';
 import { inputLabel } from './labels';
@@ -43,6 +44,7 @@ export interface ThresholdView {
 }
 
 export interface VerdictView {
+  regime: Regime;
   kind: VerdictKind;
   headline: string;
   reason: string;
@@ -77,6 +79,10 @@ export interface PanelView {
   projectKey: string;
   workTypeName: string;
   timeZone: string;
+  /** DORA or NIS2, from the entity profile (Directive 2022/2555 recital 28). */
+  regime: Regime;
+  /** NIS2: the provider types whose questions the form shows (Arts. 5 to 14). */
+  nis2ProviderTypes: Nis2ProviderType[];
   profileSaved: boolean;
   recurringApplies: boolean;
   canEdit: boolean;
@@ -130,17 +136,8 @@ export function linkBlocked(canEdit: boolean, canCreate: boolean, canLink: boole
   return missing.length ? `You need permission to ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')} in this space.` : undefined;
 }
 
-export const HEADLINES: Record<VerdictKind, string> = {
-  major: 'Major incident',
-  not_major: 'Not major on its own',
-  insufficient: 'Not enough data',
-};
-
-const CLOCK_TITLES: Record<Clock['kind'], string> = {
-  initial: 'Initial notification',
-  intermediate: 'Intermediate report',
-  final: 'Final report',
-};
+/** DORA headlines; use textFor(regime).verdicts for either regime. */
+export const HEADLINES: Record<VerdictKind, string> = textFor('dora').verdicts;
 
 /** "Wed 16 Dec 2026, 14:00" in the entity's zone. */
 export function formatInZone(iso: string | undefined, zone: string): string | undefined {
@@ -164,8 +161,9 @@ function thresholdView(t: ThresholdResult): ThresholdView {
 
 export function verdictView(v: Verdict): VerdictView {
   return {
+    regime: v.regime ?? 'dora',
     kind: v.verdict,
-    headline: HEADLINES[v.verdict],
+    headline: textFor(v.regime).verdicts[v.verdict],
     reason: v.reason,
     criticalServices: v.criticalServices,
     otherMet: v.otherMet,
@@ -176,7 +174,7 @@ export function verdictView(v: Verdict): VerdictView {
 }
 
 function clockViews(stored: Decision, profile: Profile, holidays: string[], now: string, canEdit: boolean) {
-  const c = computeClocks(
+  const c = clocksFor(
     {
       awareAt: stored.awareAt,
       classifiedAt: stored.classifiedAt,
@@ -194,7 +192,7 @@ function clockViews(stored: Decision, profile: Profile, holidays: string[], now:
   const views: ClockView[] = [c.initial, c.intermediate, c.final].map((clock) => {
     const base: ClockView = {
       kind: clock.kind,
-      title: CLOCK_TITLES[clock.kind],
+      title: textFor(regimeOf(profile)).clockTitles[clock.kind],
       status: clock.status,
       basis: clock.basis,
       dueLabel: formatInZone(clock.due, zone),
@@ -243,6 +241,7 @@ export interface DecisionView {
   cairnKind?: VerdictKind;
   /** The viewer may confirm, withdraw and mark reports as sent. */
   canEdit: boolean;
+  regime: Regime;
 }
 
 /**
@@ -286,6 +285,7 @@ export function decisionView(
   return {
     confirmation, canConfirm, canOverride, overrideTo: canOverride ? overrideTo : undefined,
     nowLocal: isoToLocal(now, zone), classifiedLabel: confirmation?.atLabel, clocks, readings, cairnKind, canEdit,
+    regime: regimeOf(profile),
   };
 }
 
@@ -298,6 +298,8 @@ export function buildPanelView(i: PanelInputs): PanelView {
     projectKey: i.projectKey,
     workTypeName: i.workTypeName,
     timeZone: zone,
+    regime: regimeOf(i.profile),
+    nis2ProviderTypes: i.profile.nis2ProviderTypes ?? [],
     profileSaved: i.profileSaved,
     recurringApplies: recurringRuleApplies(i.profile),
     canEdit: i.canEdit,
@@ -320,7 +322,7 @@ export function buildPanelView(i: PanelInputs): PanelView {
   let overrideTo: PanelView['overrideTo'];
 
   if (i.stored) {
-    const v = classifyIncident(i.stored, i.now);
+    const v = classifyFor(i.stored, i.profile, i.now);
     v.readings.forEach((r) => readings.add(r));
     verdict = verdictView(v);
     const d = decisionView(i.stored, v.verdict, i.profile, i.holidays, i.now, i.canEdit);

@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box, Button, Checkbox, DatePicker, ErrorMessage, Link, User, Heading, HelperMessage, Inline, Label, LoadingButton, Lozenge, RadioGroup,
-  SectionMessage, Select, Spinner, Stack, Text,
+  SectionMessage, Select, Spinner, Stack, Text, Textfield,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { DateTime } from 'luxon';
 import { ENTITY_TYPES, MEMBER_STATES } from '../app/model';
-import type { Profile } from '../rules/types';
+import type { Nis2ProviderType, Profile } from '../rules/types';
+import { PROVIDER_ARTICLES, PROVIDER_NAMES } from '../rules/nis2';
 import type { ProjectPageData } from '../resolvers';
 import { NOT_APPLICABLE_TEXT } from '../rules/recurring';
 import { GroupDecision } from './decision';
@@ -26,7 +27,7 @@ const ZONES = [...new Set([...Object.values(ZONE_FOR), 'Atlantic/Canary', 'Atlan
 
 const FLAGS: { key: keyof Profile; label: string; help: string }[] = [
   { key: 'isNis2EssentialOrImportant', label: 'Also an essential or important entity (Directive 2022/2555, Art. 3)',
-    help: 'Used only for the DORA deadlines: no weekend or holiday extension for the initial notification and intermediate report (2025/301 Art. 5(5)). Cairn checks DORA only.' },
+    help: 'For the DORA deadlines: no weekend or holiday extension for the initial notification and intermediate report (2025/301 Art. 5(5)).' },
   { key: 'authorityDisappliedWeekendRule', label: 'Your competent authority has disapplied the weekend extension',
     help: 'No weekend or holiday extension for the initial notification and intermediate report (2025/301 Art. 5(6)).' },
   { key: 'isMicroenterprise', label: 'Microenterprise',
@@ -55,6 +56,11 @@ const ProfileForm = ({ data, onSaved }: { data: ProjectPageData; onSaved: (d: Pr
   };
 
   const memberOpt = (code: string) => ({ label: `${MEMBER_STATES.find((m) => m.code === code)?.name ?? code} (${code})`, value: code });
+  const nis2 = p.regime === 'nis2';
+  const types = p.nis2ProviderTypes ?? [];
+  const [turnoverText, setTurnoverText] = useState(p.nis2AnnualTurnoverEUR === undefined ? '' : String(p.nis2AnnualTurnoverEUR));
+  const toggleType = (t: Nis2ProviderType, on: boolean) =>
+    setP({ ...p, nis2ProviderTypes: on ? [...new Set([...types, t])] : types.filter((x) => x !== t) });
 
   return (
     <Stack space="space.200">
@@ -67,13 +73,52 @@ const ProfileForm = ({ data, onSaved }: { data: ProjectPageData; onSaved: (d: Pr
       {ro && <Text>Only a Jira admin can change the entity profile.</Text>}
 
       <Stack space="space.050">
+        <Label labelFor="regime">Which rules apply to you?</Label>
+        <RadioGroup name="regime" isDisabled={ro} value={nis2 ? 'nis2' : 'dora'}
+          options={[
+            { label: 'DORA: a financial entity (Regulation 2022/2554)', value: 'dora' },
+            { label: 'NIS2: a digital infrastructure or digital provider entity (Implementing Regulation 2024/2690)', value: 'nis2' },
+          ]}
+          onChange={(e) => setP({ ...p, regime: String(e.target.value) === 'nis2' ? 'nis2' : 'dora' })} />
+        <HelperMessage>One or the other: for financial entities DORA applies instead of NIS2 (Directive 2022/2555, recital 28).</HelperMessage>
+      </Stack>
+
+      {nis2 && (
+        <Stack space="space.100">
+          <Label labelFor="nis2-types">Provider types (Implementing Regulation 2024/2690, Art. 1)</Label>
+          {(Object.keys(PROVIDER_NAMES) as Nis2ProviderType[]).map((t) => (
+            <Checkbox key={t} name={`nis2-type-${t}`} label={`${PROVIDER_NAMES[t]} (${PROVIDER_ARTICLES[t]})`} isChecked={types.includes(t)} isDisabled={ro}
+              onChange={(e) => toggleType(t, !!e.target.checked)} />
+          ))}
+          <HelperMessage>The incident form asks only the questions for the types you pick. With several types, Cairn checks all of
+            their criteria; with trust services, the incident notification is due within 24 hours (our reading R-19).</HelperMessage>
+          {fieldErrors.nis2ProviderTypes && <ErrorMessage>{fieldErrors.nis2ProviderTypes}</ErrorMessage>}
+          <Label labelFor="nis2-turnover">Total annual turnover in the preceding financial year (EUR)</Label>
+          <Box xcss={{ width: '320px' }}>
+            <Textfield id="nis2-turnover" name="nis2-turnover" value={turnoverText} isReadOnly={ro} isInvalid={!!fieldErrors.nis2AnnualTurnoverEUR}
+              onChange={(e) => {
+                const text = String(e.target.value ?? '');
+                setTurnoverText(text);
+                const clean = text.replace(/[\s,]/g, '');
+                // Not a number: send the text, so the backend explains the error instead of dropping it.
+                const n = Number(clean);
+                setP({ ...p, nis2AnnualTurnoverEUR: clean === '' ? undefined : Number.isFinite(n) ? n : (text as unknown as number) });
+              }} />
+          </Box>
+          <HelperMessage>For Art. 3(1)(a): a direct financial loss counts above EUR 500 000 or 5 % of this turnover, whichever is
+            lower. Left empty, Cairn cannot run the 5 % test and says so.</HelperMessage>
+          {fieldErrors.nis2AnnualTurnoverEUR && <ErrorMessage>{fieldErrors.nis2AnnualTurnoverEUR}</ErrorMessage>}
+        </Stack>
+      )}
+
+      <Stack space="space.050">
         <Label labelFor="memberState">Member State</Label>
         <Box xcss={{ width: '320px' }}>
           <Select inputId="memberState" isDisabled={ro} value={memberOpt(p.memberState)}
             options={MEMBER_STATES.map((m) => memberOpt(m.code))}
             onChange={(o: { value: string } | null) => o && setP({ ...p, memberState: o.value, timeZone: ZONE_FOR[o.value] ?? p.timeZone })} />
         </Box>
-        <HelperMessage>Your bank holidays move deadlines to noon of the next working day (2025/301 Art. 5(4)).</HelperMessage>
+        <HelperMessage>{nis2 ? 'Your Member State.' : 'Your bank holidays move deadlines to noon of the next working day (2025/301 Art. 5(4)).'}</HelperMessage>
         {fieldErrors.memberState && <ErrorMessage>{fieldErrors.memberState}</ErrorMessage>}
       </Stack>
 
@@ -88,6 +133,7 @@ const ProfileForm = ({ data, onSaved }: { data: ProjectPageData; onSaved: (d: Pr
         {fieldErrors.timeZone && <ErrorMessage>{fieldErrors.timeZone}</ErrorMessage>}
       </Stack>
 
+      {!nis2 && <>
       <Stack space="space.050">
         <Label labelFor="entityType">Entity type</Label>
         <Box xcss={{ width: '320px' }}>
@@ -108,6 +154,7 @@ const ProfileForm = ({ data, onSaved }: { data: ProjectPageData; onSaved: (d: Pr
           <HelperMessage>{f.help}</HelperMessage>
         </Stack>
       ))}
+      </>}
 
       {error && <ErrorBox message={error} />}
       {saved && <SectionMessage appearance="success"><Text>Profile saved.</Text></SectionMessage>}
@@ -262,13 +309,14 @@ const SpaceCheck = ({ data }: { data: ProjectPageData }) => (
 type Run = (key: string, fn: string, success: string, payload?: Record<string, unknown>, after?: () => void) => Promise<void>;
 
 const GroupsSection = ({ data, busy, run }: { data: ProjectPageData; busy: string | null; run: Run }) => {
-  const applies = !data.profile.isMicroenterprise && !data.profile.isArt16_1Entity;
+  const nis2 = data.profile.regime === 'nis2';
+  const applies = nis2 || (!data.profile.isMicroenterprise && !data.profile.isArt16_1Entity);
   return (
     <Stack space="space.300">
       <Stack space="space.100">
         <Heading size="small">Recurring incidents</Heading>
-        <Text>Incidents a person linked under one Problem, checked together against DORA Art. 8(2) (Delegated
-          Regulation 2024/1772). Cairn checks every group daily. A person confirms any classification.</Text>
+        <Text>Incidents a person linked under one Problem, checked together against {nis2 ? 'NIS2 Art. 4' : 'DORA Art. 8(2)'}
+          ({nis2 ? 'Implementing Regulation 2024/2690' : 'Delegated Regulation 2024/1772'}). Cairn checks every group daily. A person confirms any classification.</Text>
       </Stack>
       {!applies && <SectionMessage appearance="information"><Text>{NOT_APPLICABLE_TEXT}</Text></SectionMessage>}
       {applies && data.isJsm && !data.canDecide && (
@@ -336,6 +384,12 @@ const DemoControls = ({ data, busy, run }: { data: ProjectPageData; busy: string
           failures that together meet Art. 8(2), a group of two that does not, one incident that is major on its own,
           and one likely repeat outside the 6-month window. Their dates (Aug to Dec 2026) are stored in Cairn's
           classification, because Jira's created date cannot be backdated.</Text>
+        {data.profile.regime === 'nis2' && (
+          <SectionMessage appearance="warning">
+            <Text>The demo scenario is written for DORA. Your profile is set to NIS2, so the demo incidents will show as not enough
+              data. Switch the profile to DORA to see the demo as intended.</Text>
+          </SectionMessage>
+        )}
         <Inline>
           <LoadingButton appearance="primary" isLoading={busy === 'loadDemo'}
             onClick={() => run('loadDemo', 'loadDemo', 'Demo scenario loaded. Open the groups above, or any demo incident.')}>
@@ -405,7 +459,7 @@ const App = () => {
   return (
     <Stack space="space.400">
       <Stack space="space.100">
-        <Text>DORA major and recurring incident checks for {data.projectName}.</Text>
+        <Text>{data.profile.regime === 'nis2' ? 'NIS2 significant and recurring incident checks' : 'DORA major and recurring incident checks'} for {data.projectName}.</Text>
       </Stack>
       {!data.isJsm && (
         <SectionMessage appearance="information"><Text>Cairn works on incidents in Jira Service Management spaces.</Text></SectionMessage>

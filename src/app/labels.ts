@@ -28,9 +28,37 @@ export const INPUT_LABELS: Record<string, string> = {
   'dataLoss.adverseCIAImpact': 'Art. 9(5)(a): data impact that harms business objectives or regulatory compliance?',
   'dataLoss.maliciousAccess': 'Art. 9(5)(b): successful, malicious and unauthorised access that may result in data losses?',
   economic: 'Costs and losses (Art. 7)',
+  // NIS2 (Implementing Regulation 2024/2690)
+  'nis2.scheduled': 'Art. 3(2): caused by a scheduled interruption or planned maintenance?',
+  'nis2.directLossEUR': 'Art. 3(1)(a): direct financial loss (EUR)',
+  'nis2.tradeSecrets': 'Art. 3(1)(b): exfiltration of trade secrets?',
+  'nis2.death': 'Art. 3(1)(c): death of a natural person?',
+  'nis2.healthDamage': 'Art. 3(1)(d): considerable damage to a natural person’s health?',
+  'nis2.maliciousAccess': 'Art. 3(1)(e): successful, suspectedly malicious and unauthorised access?',
+  'nis2.usersInUnion': 'Users of the service in the Union',
+  'nis2.completeOutageMinutes': 'Minutes the service was completely unavailable',
+  'nis2.usersCompletelyUnavailable': 'Users for whom the service was completely unavailable',
+  'nis2.limitedMinutes': 'Minutes of limited availability',
+  'nis2.usersLimited': 'Users impacted by limited availability',
+  'nis2.slowResponseMinutes': 'Minutes with average DNS response time over 10 seconds',
+  'nis2.weeklyUnavailableMinutes': 'Minutes unavailable in the calendar week',
+  'nis2.dataCompromised': 'Integrity, confidentiality or authenticity of data compromised?',
+  'nis2.dataCompromisedMalicious': 'As a result of a suspectedly malicious action?',
+  'nis2.usersDataImpacted': 'Users impacted by the data compromise',
+  'nis2.dnsMisconfigOnly': 'Only incorrect DNS data because of misconfiguration?',
+  'nis2.dnsMisconfigDomains': 'Domain names with incorrect data',
+  'nis2.domainsManaged': 'Domain names you manage',
+  'nis2.physicalAccessCompromised': 'Physical access compromised?',
+  'profile.nis2AnnualTurnoverEUR': 'Annual turnover in the entity profile',
+  'profile.nis2ProviderTypes': 'Provider type in the entity profile',
 };
 
-export const inputLabel = (key: string): string => INPUT_LABELS[key] ?? key;
+/** "ITO-1: nis2.directLossEUR" (a group member's missing input) keeps its key prefix. */
+export const inputLabel = (key: string): string => {
+  if (INPUT_LABELS[key]) return INPUT_LABELS[key];
+  const m = /^([A-Z][A-Z0-9_]*-\d+): (.+)$/.exec(key);
+  return m && INPUT_LABELS[m[2]] ? `${m[1]}: ${INPUT_LABELS[m[2]]}` : key;
+};
 
 export const ECONOMIC_LINE_LABELS: Record<string, string> = {
   a: '(a) Expropriated funds or financial assets, including theft',

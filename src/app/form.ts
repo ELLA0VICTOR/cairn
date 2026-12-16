@@ -3,7 +3,7 @@
 // Yes/no questions have three answers: yes, no, or not answered yet. "Not answered" stays
 // unknown in the engine; Cairn never fills it in (READING R-11).
 import { DateTime } from 'luxon';
-import type { Classification, ISO } from '../rules';
+import type { Classification, ISO, Nis2Inputs } from '../rules';
 import type { StoredClassification } from './model';
 
 export type Answer = 'yes' | 'no' | '';
@@ -31,12 +31,31 @@ export const ANSWER_FIELDS = [
 ] as const;
 export type AnswerField = (typeof ANSWER_FIELDS)[number];
 
-/** Each "these are estimates" tick box covers a group of inputs (Art 1(5), 3(1), 7(3) allow estimates). */
+/** NIS2 inputs (Implementing Regulation 2024/2690), stored under `nis2`. */
+export const NIS2_NUMBER_FIELDS = [
+  'directLossEUR', 'usersInUnion', 'completeOutageMinutes', 'usersCompletelyUnavailable', 'limitedMinutes', 'usersLimited',
+  'slowResponseMinutes', 'weeklyUnavailableMinutes', 'usersDataImpacted', 'dnsMisconfigDomains', 'domainsManaged',
+] as const satisfies readonly (keyof Nis2Inputs)[];
+export type Nis2NumberField = (typeof NIS2_NUMBER_FIELDS)[number];
+
+export const NIS2_ANSWER_FIELDS = [
+  'scheduled', 'tradeSecrets', 'death', 'healthDamage', 'maliciousAccess', 'dataCompromised', 'dataCompromisedMalicious',
+  'dnsMisconfigOnly', 'physicalAccessCompromised',
+] as const satisfies readonly (keyof Nis2Inputs)[];
+export type Nis2AnswerField = (typeof NIS2_ANSWER_FIELDS)[number];
+
+/**
+ * Each "these are estimates" tick box covers a group of inputs (DORA: Art 1(5), 3(1), 7(3) allow estimates;
+ * NIS2: 2024/2690 recital 32 allows an estimate of the number of users).
+ */
 export const ESTIMATE_GROUPS = {
   times: ['occurredAt', 'detectedAt', 'resolvedAt', 'downtimeStart', 'downtimeEnd'],
   clients: ['clientsAffected', 'clientsTotalForService', 'counterpartiesAffected', 'counterpartiesTotalForService', 'relevantClientsAffected'],
   transactions: ['transactionsAffected', 'transactionsDailyAvg', 'transactionValueAffectedEUR', 'transactionValueDailyAvgEUR'],
   economic: ['economic'],
+  nis2Loss: ['nis2.directLossEUR'],
+  nis2Users: ['nis2.usersInUnion', 'nis2.usersCompletelyUnavailable', 'nis2.usersLimited', 'nis2.usersDataImpacted', 'nis2.dnsMisconfigDomains', 'nis2.domainsManaged'],
+  nis2Durations: ['nis2.completeOutageMinutes', 'nis2.limitedMinutes', 'nis2.slowResponseMinutes', 'nis2.weeklyUnavailableMinutes'],
 } as const;
 export type EstimateGroup = keyof typeof ESTIMATE_GROUPS;
 
@@ -47,6 +66,8 @@ export interface FormValues {
   answers: Record<AnswerField, Answer>;
   memberStates: string[];
   estimates: Record<EstimateGroup, boolean>;
+  nis2Numbers: Record<Nis2NumberField, string>;
+  nis2Answers: Record<Nis2AnswerField, Answer>;
 }
 
 export interface FormResult {
@@ -67,7 +88,9 @@ export function emptyForm(): FormValues {
     economic: Object.fromEntries(ECONOMIC_LINES.map((l) => [l, ''])) as Record<EconomicLine, string>,
     answers: Object.fromEntries(ANSWER_FIELDS.map((f) => [f, ''])) as Record<AnswerField, Answer>,
     memberStates: [],
-    estimates: { times: false, clients: false, transactions: false, economic: false },
+    estimates: { times: false, clients: false, transactions: false, economic: false, nis2Loss: false, nis2Users: false, nis2Durations: false },
+    nis2Numbers: Object.fromEntries(NIS2_NUMBER_FIELDS.map((f) => [f, ''])) as Record<Nis2NumberField, string>,
+    nis2Answers: Object.fromEntries(NIS2_ANSWER_FIELDS.map((f) => [f, ''])) as Record<Nis2AnswerField, Answer>,
   };
 }
 
@@ -123,6 +146,8 @@ export function toFormValues(c: Classification | undefined, zone: string): FormV
     dataLossCIA: toAnswer(c.dataLoss?.adverseCIAImpact), maliciousAccess: toAnswer(c.dataLoss?.maliciousAccess),
   };
   f.memberStates = [...(c.memberStatesImpacted ?? [])];
+  for (const k of NIS2_NUMBER_FIELDS) f.nis2Numbers[k] = numText(c.nis2?.[k]);
+  for (const k of NIS2_ANSWER_FIELDS) f.nis2Answers[k] = toAnswer(c.nis2?.[k]);
   for (const g of Object.keys(ESTIMATE_GROUPS) as EstimateGroup[]) {
     f.estimates[g] = ESTIMATE_GROUPS[g].some((field) => c.estimated?.includes(field));
   }
@@ -170,11 +195,26 @@ export function fromFormValues(v: FormValues, zone: string, previous: StoredClas
   if (!errors.detectedAt && before(times.occurredAt, times.detectedAt)) {
     errors.detectedAt = 'Detected comes before the incident occurred.';
   }
+  // NIS2 inputs: a form from an older page may not have them; then the stored ones are kept.
+  let nis2: Nis2Inputs | undefined = previous?.nis2;
+  if (v.nis2Numbers && v.nis2Answers) {
+    const n: Record<string, number | boolean | undefined> = {};
+    for (const k of NIS2_NUMBER_FIELDS) {
+      const r = parseAmount(String(v.nis2Numbers[k] ?? ''));
+      if (r.error) errors[`nis2.${k}`] = r.error;
+      else n[k] = r.value;
+    }
+    for (const k of NIS2_ANSWER_FIELDS) {
+      const ans = v.nis2Answers[k];
+      n[k] = fromAnswer(ans === 'yes' || ans === 'no' ? ans : '');
+    }
+    nis2 = n as Nis2Inputs;
+  }
   if (Object.keys(errors).length > 0) return { errors };
 
   const a = v.answers;
   const estimated = (Object.keys(ESTIMATE_GROUPS) as EstimateGroup[])
-    .filter((g) => v.estimates[g])
+    .filter((g) => v.estimates?.[g])
     .flatMap((g) => [...ESTIMATE_GROUPS[g]]);
 
   const c: StoredClassification = {
@@ -193,6 +233,7 @@ export function fromFormValues(v: FormValues, zone: string, previous: StoredClas
     dataLoss: { adverseCIAImpact: fromAnswer(a.dataLossCIA), maliciousAccess: fromAnswer(a.maliciousAccess) },
     economic: Object.keys(economic).length > 0 ? economic : undefined,
     estimated: estimated.length > 0 ? estimated : undefined,
+    nis2,
   };
 
   // Keep what the form does not edit.
@@ -224,3 +265,34 @@ export function dropUndefined<T>(value: T): T {
   }
   return value;
 }
+
+// ------------------------------------------------------------------ NIS2: which questions to ask
+
+type Nis2Field = Nis2NumberField | Nis2AnswerField;
+const ALL_TYPES = ['dns', 'tld', 'cloud', 'data_centre', 'cdn', 'managed_service', 'marketplace', 'search_engine', 'social_network', 'trust'] as const;
+const CLOUD_LIKE = ['cloud', 'cdn', 'managed_service'] as const;
+const PLATFORMS = ['marketplace', 'search_engine', 'social_network'] as const;
+
+/** For each provider-specific input, the provider types whose article uses it (2024/2690 Arts. 5 to 14). */
+export const NIS2_FIELD_TYPES: Partial<Record<Nis2Field, readonly string[]>> = {
+  usersInUnion: [...CLOUD_LIKE, ...PLATFORMS, 'trust'],
+  completeOutageMinutes: ['dns', 'tld', ...CLOUD_LIKE, 'data_centre', 'trust'],
+  slowResponseMinutes: ['dns', 'tld'],
+  usersCompletelyUnavailable: [...PLATFORMS],
+  usersLimited: [...CLOUD_LIKE, ...PLATFORMS, 'trust'],
+  limitedMinutes: [...CLOUD_LIKE, 'data_centre'],
+  weeklyUnavailableMinutes: ['trust'],
+  dataCompromised: [...ALL_TYPES],
+  dataCompromisedMalicious: [...CLOUD_LIKE, 'data_centre', ...PLATFORMS],
+  usersDataImpacted: [...CLOUD_LIKE, ...PLATFORMS, 'trust'],
+  dnsMisconfigOnly: ['dns'],
+  dnsMisconfigDomains: ['dns'],
+  domainsManaged: ['dns'],
+  physicalAccessCompromised: ['data_centre', 'trust'],
+};
+
+/** The general Art. 3(1) and 3(2) questions are always asked; the others only for the provider types in the profile. */
+export const nis2Asks = (field: Nis2Field, types: readonly string[]): boolean => {
+  const needed = NIS2_FIELD_TYPES[field];
+  return !needed || needed.some((t) => types.includes(t));
+};

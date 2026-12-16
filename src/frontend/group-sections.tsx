@@ -11,12 +11,13 @@ import { suggestProblemSummary } from '../app/repeats';
 import type { RecurringStatus } from '../rules/recurring';
 import type { LinkOutcome, RepeatsData } from '../resolvers';
 import { ErrorBox, ReadingNotes, resultLozenge, type Reply } from './shared';
+import { textFor } from '../app/regimeText';
 
 export const IssueLink = ({ k }: { k: string }) => <Link href={`/browse/${k}`}>{k}</Link>;
 
-export const groupLozenge = (s: RecurringStatus) => ({
-  meets_8_2: <Lozenge appearance="removed" isBold>Meets Art. 8(2)</Lozenge>,
-  not_major: <Lozenge appearance="default" isBold>Not major</Lozenge>,
+export const groupLozenge = (s: RecurringStatus, regime?: GroupView['regime']) => ({
+  meets_8_2: <Lozenge appearance="removed" isBold>Meets {textFor(regime).groupRule}</Lozenge>,
+  not_major: <Lozenge appearance="default" isBold>{textFor(regime).short.not_major}</Lozenge>,
   insufficient: <Lozenge appearance="moved" isBold>Not enough data</Lozenge>,
   not_recurring: <Lozenge appearance="default">Not recurring</Lozenge>,
   not_applicable: <Lozenge appearance="default">Not applicable</Lozenge>,
@@ -42,20 +43,21 @@ export const GroupSection = ({ group, currentKey, canUnlink, blockedReason, busy
   decision?: React.ReactNode;
 }) => {
   const [showMath, setShowMath] = useState(group.status === 'meets_8_2');
+  const t = textFor(group.regime);
   return (
     <Stack space="space.200">
       <Inline space="space.100" alignBlock="center">
         <Heading size="xsmall">Recurring incidents</Heading>
-        <Text size="small">Art. 8(2)</Text>
+        <Text size="small">{t.groupRuleFull}</Text>
       </Inline>
       <Inline space="space.100" alignBlock="center">
-        {groupLozenge(group.status)}
+        {groupLozenge(group.status, group.regime)}
         <Text weight="medium">{group.headline}</Text>
       </Inline>
       <Text>Linked under Problem <IssueLink k={group.rootCause} />. {group.reason}</Text>
       {group.windowLabel && <Text size="small">Tested together: {group.windowLabel}.</Text>}
       {group.awareLabel && (
-        <Text size="small">First found meeting Art. 8(2) on {group.awareLabel} by {group.awareBy === 'scheduled_check' ? 'the scheduled check' : 'a person'}
+        <Text size="small">First found meeting {t.groupRule} on {group.awareLabel} by {group.awareBy === 'scheduled_check' ? 'the scheduled check' : 'a person'}
           {group.demo ? ' (demo data)' : ''}. For a group, awareness starts at this moment (Our reading R-07).</Text>
       )}
       {decision}
@@ -80,9 +82,10 @@ export const GroupSection = ({ group, currentKey, canUnlink, blockedReason, busy
           </Inline>
           {showMath && (
             <Stack space="space.150">
-              <Text size="small">Numbers are added up across the incidents in the window and compared with the largest
-                denominator. Yes/no answers count if true for any incident. Summing can count the same client twice.</Text>
-              {group.criticalServices && (
+              <Text size="small">{group.regime === 'nis2'
+                ? 'The direct financial losses of the incidents in the window are added up and compared with the Art. 3(1)(a) limit (Art. 4(c)).'
+                : 'Numbers are added up across the incidents in the window and compared with the largest denominator. Yes/no answers count if true for any incident. Summing can count the same client twice.'}</Text>
+              {group.regime !== 'nis2' && group.criticalServices && (
                 <Inline space="space.100" alignBlock="center">
                   {resultLozenge(group.criticalServices)}
                   <Text weight="medium">Critical services affected</Text>
@@ -198,7 +201,7 @@ export const RepeatsSection = ({ issueKey, version, onLinked }: {
               {joining ? `Add to the group under ${joining}` : 'Link under one Problem'}
             </LoadingButton>
           </Inline>
-          <Text size="small">Linking records your name and the time. Cairn then checks the group against Art. 8(2).</Text>
+          <Text size="small">Linking records your name and the time. Cairn then checks the group against the recurring-incident rule.</Text>
         </Stack>
       ) : (
         <Text size="small">{data.blockedReason}</Text>

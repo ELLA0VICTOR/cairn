@@ -3,7 +3,8 @@
 // Every write is read back with one retry; every reply is { ok: true, data } or { ok: false, error }.
 import Resolver from '@forge/resolver';
 import { kvs, WhereConditions } from '@forge/kvs';
-import { classifyIncident, NOT_APPLICABLE_TEXT, recurringRuleApplies, type Profile, type RecurringStatus, type VerdictKind } from '../rules';
+import { textFor } from '../app/regimeText';
+import { classifyFor, NOT_APPLICABLE_TEXT, recurringRuleApplies, type Profile, type Regime, type RecurringStatus, type VerdictKind } from '../rules';
 import { fromFormValues, localToIso, type FormValues, type LocalDateTime } from '../app/form';
 import {
   confirmVerdict, markSubmitted, undoSubmitted, withdrawConfirmation, type ActionResult, type Decision, type Override, type ReportKind,
@@ -188,21 +189,21 @@ resolver.define('saveInputs', ({ payload, context }) => guard<PanelView>(async (
 type AuditExtra = Omit<AuditEntry, 'at' | 'by' | 'action' | 'issueKey'>;
 
 function action(name: string,
-  apply: (stored: StoredClassification | undefined, payload: any, ctx: Ctx, zone: string, now: string) => ActionResult,
-  auditAction: AuditEntry['action'], describe: (payload: any, value: StoredClassification, zone: string) => AuditExtra) {
+  apply: (stored: StoredClassification | undefined, payload: any, ctx: Ctx, zone: string, now: string, profile: Profile) => ActionResult,
+  auditAction: AuditEntry['action'], describe: (payload: any, value: StoredClassification, zone: string, regime?: Regime) => AuditExtra) {
   resolver.define(name, ({ payload, context }) => guard<PanelView>(async () => {
     const ctx = context as Ctx;
-    const { view, stored, zone } = await loadPanel(ctx);
+    const { view, stored, zone, profile } = await loadPanel(ctx);
     if (view.mode !== 'ready') return { ok: false, error: 'Cairn works on incidents in Jira Service Management spaces.' };
     if (!view.canEdit) return { ok: false, error: 'You need permission to edit this work item.' };
     if (!ctx.accountId) return { ok: false, error: 'Cairn could not tell who you are. Reload the page.' };
     const now = nowISO();
-    const r = apply(stored, payload ?? {}, ctx, zone, now);
+    const r = apply(stored, payload ?? {}, ctx, zone, now, profile);
     if (!r.ok) return { ok: false, error: r.error };
     if (r.changed) {
       const saved = await saveStored(view.issueKey, view.issueId, r.value);
       if (!saved.ok) return saved;
-      await audit({ at: now, by: ctx.accountId, action: auditAction, issueKey: view.issueKey, ...describe(payload ?? {}, r.value, zone) });
+      await audit({ at: now, by: ctx.accountId, action: auditAction, issueKey: view.issueKey, ...describe(payload ?? {}, r.value, zone, profile.regime) });
     }
     return { ok: true, data: (await loadPanel(ctx)).view };
   }));
@@ -211,9 +212,11 @@ function action(name: string,
 const VERDICTS: VerdictKind[] = ['major', 'not_major', 'insufficient'];
 const REPORTS: ReportKind[] = ['initial', 'intermediate', 'final'];
 
-const VERDICT_WORDS: Record<VerdictKind, string> = { major: 'major', not_major: 'not major', insufficient: 'not enough data' };
+const verdictWords = (regime?: Regime): Record<VerdictKind, string> => regime === 'nis2'
+  ? { major: 'significant', not_major: 'not significant', insufficient: 'not enough data' }
+  : { major: 'major', not_major: 'not major', insufficient: 'not enough data' };
 
-action('confirm', (stored, p: { expected?: VerdictKind; override?: Override }, ctx, _zone, now) => {
+action('confirm', (stored, p: { expected?: VerdictKind; override?: Override }, ctx, _zone, now, profile) => {
   if (!p.expected || !VERDICTS.includes(p.expected)) return { ok: false, error: 'Unknown verdict.' };
   if (!stored) return { ok: false, error: 'Save the incident inputs first.' };
   let override: Override | undefined;
@@ -221,8 +224,9 @@ action('confirm', (stored, p: { expected?: VerdictKind; override?: Override }, c
     if (p.override.verdict !== 'major' && p.override.verdict !== 'not_major') return { ok: false, error: 'Unknown verdict.' };
     override = { verdict: p.override.verdict, reason: typeof p.override.reason === 'string' ? p.override.reason : undefined };
   }
-  return confirmVerdict(stored, classifyIncident(stored, now), p.expected, ctx.accountId!, now, override);
-}, 'confirm', (_p, v) => {
+  return confirmVerdict(stored, classifyFor(stored, profile, now), p.expected, ctx.accountId!, now, override);
+}, 'confirm', (_p, v, _zone, regime) => {
+  const VERDICT_WORDS = verdictWords(regime);
   const chosen = v.verdict!;
   const cairn = v.cairnVerdict ?? chosen;
   return {
@@ -295,7 +299,7 @@ const incidentJql = (projectId: string, typeIds: string[]) =>
 
 resolver.define('deleteRecord', ({ context }) => guard<PanelView>(async () => {
   const ctx = context as Ctx;
-  const { view, stored } = await loadPanel(ctx);
+  const { view, stored, profile } = await loadPanel(ctx);
   if (view.mode !== 'ready') return { ok: false, error: NOT_INCIDENT };
   if (!view.canDeleteRecord) return { ok: false, error: 'Only an admin of this space can delete Cairn data from a work item.' };
   if (!ctx.accountId) return { ok: false, error: 'Cairn could not tell who you are. Reload the page.' };
@@ -304,7 +308,7 @@ resolver.define('deleteRecord', ({ context }) => guard<PanelView>(async () => {
   const r = await deleteRecord(view.issueKey, view.issueId);
   if (!r.ok) return { ok: false, error: `Cairn could not delete its data from ${view.issueKey}: ${r.error} Retry.` };
   await audit({ at: nowISO(), by: ctx.accountId, action: 'delete_record', issueKey: view.issueKey,
-    detail: `Deleted Cairn's classification data from ${view.issueKey}${stored.verdict ? ` (it was confirmed as ${VERDICT_WORDS[stored.verdict]})` : ''}` });
+    detail: `Deleted Cairn's classification data from ${view.issueKey}${stored.verdict ? ` (it was confirmed as ${verdictWords(profile.regime)[stored.verdict]})` : ''}` });
   return { ok: true, data: (await loadPanel(ctx)).view };
 }));
 
@@ -446,7 +450,7 @@ resolver.define('linkProblem', ({ payload, context }) => guard<LinkOutcome>(asyn
 
 resolver.define('unlinkProblem', ({ context }) => guard<PanelView>(async () => {
   const ctx = context as Ctx;
-  const { view, stored } = await loadPanel(ctx);
+  const { view, stored, profile } = await loadPanel(ctx);
   if (view.mode !== 'ready') return { ok: false, error: NOT_INCIDENT };
   if (!view.canLinkProblem) return { ok: false, error: view.linkBlockedReason ?? 'You cannot change links here.' };
   const rc = stored?.rootCause;
@@ -562,7 +566,7 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
     .map((r) => r.value)
     .sort((a, b) => b.month.localeCompare(a.month))
     .slice(0, 12)
-    .map((a) => ({ month: a.month, text: assessmentText(a, profile.timeZone) }));
+    .map((a) => ({ month: a.month, text: assessmentText(a, profile.timeZone, profile.regime) }));
   return {
     projectKey: project.key,
     projectName: project.name,
@@ -669,7 +673,7 @@ resolver.define('checkGroups', ({ context }) => guard<ProjectPageData>(async () 
     await kvs.set(KVS.assessment(month), monthlyAssessment(scored, now, profile.timeZone, 'person') as never);
   }
   await audit({ at: now, by: ctx.accountId ?? '', action: 'check_groups',
-    detail: `Checked ${scored.length} group${scored.length === 1 ? '' : 's'} in ${project.key}; meeting Art. 8(2): ${scored.filter((x) => x.record.status === 'meets_8_2').map((x) => x.record.rootCause).join(', ') || 'none'}` });
+    detail: `Checked ${scored.length} group${scored.length === 1 ? '' : 's'} in ${project.key}; meeting ${textFor(profile.regime).groupRule}: ${scored.filter((x) => x.record.status === 'meets_8_2').map((x) => x.record.rootCause).join(', ') || 'none'}` });
   return { ok: true, data: await loadProjectPage(ctx) };
 }));
 
@@ -679,8 +683,8 @@ const settledError = (r: PromiseSettledResult<unknown>) => (r.status === 'reject
 
 /** Shared path for a group decision: re-assess the group now, apply a pure action, save, audit, reload the page. */
 function groupAction(name: string,
-  apply: (record: GroupRecord, status: RecurringStatus, p: any, ctx: Ctx, zone: string, now: string) => ActionResult<GroupRecord>,
-  auditAction: AuditEntry['action'], describe: (p: any, value: GroupRecord, zone: string) => AuditExtra) {
+  apply: (record: GroupRecord, status: RecurringStatus, p: any, ctx: Ctx, zone: string, now: string, profile: Profile) => ActionResult<GroupRecord>,
+  auditAction: AuditEntry['action'], describe: (p: any, value: GroupRecord, zone: string, regime?: Regime) => AuditExtra) {
   resolver.define(name, ({ payload, context }) => guard<ProjectPageData>(async () => {
     const ctx = context as Ctx;
     const p = (payload ?? {}) as { rootCause?: unknown };
@@ -698,26 +702,27 @@ function groupAction(name: string,
     const result = assess(rc, members, profile, now);
     const previous = await loadGroupRecord(rc);
     const current = scoreGroupRecord(previous, result, members.map((m) => m.key), project.key, now, 'person');
-    const r = apply(current, result.status, payload ?? {}, ctx, profile.timeZone, now);
+    const r = apply(current, result.status, payload ?? {}, ctx, profile.timeZone, now, profile);
     if (!r.ok) return { ok: false, error: r.error };
     const saved = await setVerified(KVS.group(rc), r.value);
     if (!saved.ok) return { ok: false, error: `Cairn could not save the group after two tries: ${saved.error} Retry.` };
     if (r.changed) {
-      await audit({ at: now, by: ctx.accountId, action: auditAction, issueKey: rc, ...describe(payload ?? {}, r.value, profile.timeZone) });
+      await audit({ at: now, by: ctx.accountId, action: auditAction, issueKey: rc, ...describe(payload ?? {}, r.value, profile.timeZone, profile.regime) });
     }
     return { ok: true, data: await loadProjectPage(ctx) };
   }));
 }
 
-groupAction('groupConfirm', (record, status, p: { expected?: VerdictKind; override?: Override }, ctx, _zone, now) => {
+groupAction('groupConfirm', (record, status, p: { expected?: VerdictKind; override?: Override }, ctx, _zone, now, profile) => {
   if (!p.expected || !VERDICTS.includes(p.expected)) return { ok: false, error: 'Unknown verdict.' };
   let override: Override | undefined;
   if (p.override) {
     if (p.override.verdict !== 'major' && p.override.verdict !== 'not_major') return { ok: false, error: 'Unknown verdict.' };
     override = { verdict: p.override.verdict, reason: typeof p.override.reason === 'string' ? p.override.reason : undefined };
   }
-  return confirmGroup(record, status, p.expected, ctx.accountId!, now, override);
-}, 'confirm', (p, v) => {
+  return confirmGroup(record, status, p.expected, ctx.accountId!, now, override, profile.regime);
+}, 'confirm', (p, v, _zone, regime) => {
+  const VERDICT_WORDS = verdictWords(regime);
   const chosen = v.verdict!;
   const cairn = v.cairnVerdict ?? chosen;
   return {

@@ -5,8 +5,11 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import {
-  ECONOMIC_LINES, type Answer, type AnswerField, type EstimateGroup, type FormValues, type NumberField, type TimeField,
+  ECONOMIC_LINES, nis2Asks, type Answer, type AnswerField, type EstimateGroup, type FormValues, type Nis2AnswerField,
+  type Nis2NumberField, type NumberField, type TimeField,
 } from '../app/form';
+import { textFor } from '../app/regimeText';
+import { PROVIDER_NAMES } from '../rules/nis2';
 import { ECONOMIC_LINE_LABELS, INPUT_LABELS } from '../app/labels';
 import { MEMBER_STATES } from '../app/model';
 import type { PanelView } from '../app/panelView';
@@ -25,10 +28,12 @@ const ANSWER_OPTIONS = [
   { label: 'Not answered yet', value: 'unknown' },
 ];
 
-const verdictLozenge = (kind: VerdictKind) =>
-  kind === 'major' ? <Lozenge appearance="removed" isBold>Major</Lozenge>
-    : kind === 'not_major' ? <Lozenge appearance="default" isBold>Not major</Lozenge>
-      : <Lozenge appearance="moved" isBold>Not enough data</Lozenge>;
+const verdictLozenge = (kind: VerdictKind, regime: PanelView['regime']) => {
+  const short = textFor(regime).short[kind];
+  return kind === 'major' ? <Lozenge appearance="removed" isBold>{short}</Lozenge>
+    : kind === 'not_major' ? <Lozenge appearance="default" isBold>{short}</Lozenge>
+      : <Lozenge appearance="moved" isBold>{short}</Lozenge>;
+};
 
 // ------------------------------------------------------------------ form pieces
 
@@ -99,6 +104,35 @@ const NumberInput = ({ field, label, ...p }: FieldProps & { field: NumberField; 
   </Stack>
 );
 
+const Nis2Answer = ({ field, label, help, ...p }: FieldProps & { field: Nis2AnswerField; label: string; help?: string }) => {
+  const value = p.form.nis2Answers[field] === '' ? 'unknown' : p.form.nis2Answers[field];
+  return (
+    <Stack space="space.050">
+      <Label labelFor={`nis2-${field}`}>{label}</Label>
+      <RadioGroup name={`nis2-${field}`} options={ANSWER_OPTIONS} value={value} isDisabled={p.readOnly}
+        onChange={(e) => {
+          const raw = String(e.target.value ?? 'unknown');
+          const answer: Answer = raw === 'yes' ? 'yes' : raw === 'no' ? 'no' : '';
+          p.setForm({ ...p.form, nis2Answers: { ...p.form.nis2Answers, [field]: answer } });
+        }} />
+      {help && <HelperMessage>{help}</HelperMessage>}
+    </Stack>
+  );
+};
+
+const Nis2Number = ({ field, label, help, ...p }: FieldProps & { field: Nis2NumberField; label: string; help?: string }) => (
+  <Stack space="space.050">
+    <Label labelFor={`nis2-${field}`}>{label}</Label>
+    <Box xcss={{ width: '220px' }}>
+      <Textfield id={`nis2-${field}`} name={`nis2-${field}`} value={p.form.nis2Numbers[field]} isReadOnly={p.readOnly}
+        isInvalid={!!p.errors[`nis2.${field}`]}
+        onChange={(e) => p.setForm({ ...p.form, nis2Numbers: { ...p.form.nis2Numbers, [field]: String(e.target.value ?? '') } })} />
+    </Box>
+    {help && <HelperMessage>{help}</HelperMessage>}
+    {p.errors[`nis2.${field}`] && <ErrorMessage>{p.errors[`nis2.${field}`]}</ErrorMessage>}
+  </Stack>
+);
+
 const EstimateBox = ({ group, label, ...p }: FieldProps & { group: EstimateGroup; label: string }) => (
   <Checkbox name={`estimate-${group}`} label={label} isChecked={p.form.estimates[group]} isDisabled={p.readOnly}
     onChange={(e) => p.setForm({ ...p.form, estimates: { ...p.form.estimates, [group]: !!e.target.checked } })} />
@@ -114,25 +148,110 @@ const Section = ({ title, article, children }: { title: string; article?: string
   </Stack>
 );
 
+/** NIS2 questions (Implementing Regulation 2024/2690): Art. 3 always, Arts. 5 to 14 for the provider types in the profile. */
+const Nis2Form = (p: FieldProps & { view: PanelView }) => {
+  const f = { form: p.form, setForm: p.setForm, errors: p.errors, readOnly: p.readOnly };
+  const types = p.view.nis2ProviderTypes;
+  const ask = (field: Nis2NumberField | Nis2AnswerField) => nis2Asks(field, types);
+  const n = p.form.nis2Answers;
+  const anyAvailability = ['completeOutageMinutes', 'usersCompletelyUnavailable', 'limitedMinutes', 'usersLimited', 'slowResponseMinutes', 'weeklyUnavailableMinutes']
+    .some((k) => ask(k as Nis2NumberField));
+  return (
+    <>
+      <Section title="Scheduled interruptions" article="Art. 3(2)">
+        <Nis2Answer {...f} field="scheduled" label={INPUT_LABELS['nis2.scheduled']}
+          help="If yes, the incident is not significant. Answer no if only part of it was planned, and enter only the unplanned impact." />
+      </Section>
+
+      <Section title="General criteria" article="Art. 3(1)(a) to (e)">
+        <Nis2Number {...f} field="directLossEUR" label={INPUT_LABELS['nis2.directLossEUR']}
+          help="Recital 36: for example lost revenue, fines, compensation, replacing equipment. Not reputational damage. Compared with EUR 500 000 or 5 % of your annual turnover, whichever is lower." />
+        <EstimateBox {...f} group="nis2Loss" label="This amount is an estimate" />
+        <Nis2Answer {...f} field="tradeSecrets" label={INPUT_LABELS['nis2.tradeSecrets']} />
+        <Nis2Answer {...f} field="death" label={INPUT_LABELS['nis2.death']} />
+        <Nis2Answer {...f} field="healthDamage" label={INPUT_LABELS['nis2.healthDamage']} />
+        <Nis2Answer {...f} field="maliciousAccess" label={INPUT_LABELS['nis2.maliciousAccess']}
+          help="Art. 3(1)(e): capable of causing severe operational disruption." />
+      </Section>
+
+      {types.length === 0 && (
+        <SectionMessage appearance="warning">
+          <Text>Your provider type is not set in the entity profile, so Cairn cannot ask the questions of Arts. 5 to 14.
+            A Jira admin can set it on the Cairn page of this space.</Text>
+        </SectionMessage>
+      )}
+
+      {types.length > 0 && anyAvailability && (
+        <Section title="Availability" article={`For: ${types.map((t) => PROVIDER_NAMES[t]).join(', ')}`}>
+          {ask('usersInUnion') && <Nis2Number {...f} field="usersInUnion" label={INPUT_LABELS['nis2.usersInUnion']}
+            help="Art. 3(3): users who contracted the service, or who accessed it in the last 6 months. Needed for the percentage tests." />}
+          {ask('completeOutageMinutes') && <Nis2Number {...f} field="completeOutageMinutes" label={INPUT_LABELS['nis2.completeOutageMinutes']}
+            help="Enter 0 if the service was never completely unavailable." />}
+          {ask('usersCompletelyUnavailable') && <Nis2Number {...f} field="usersCompletelyUnavailable" label={INPUT_LABELS['nis2.usersCompletelyUnavailable']} />}
+          {ask('slowResponseMinutes') && <Nis2Number {...f} field="slowResponseMinutes" label={INPUT_LABELS['nis2.slowResponseMinutes']}
+            help="The longest continuous period. Enter 0 if it never happened." />}
+          {ask('limitedMinutes') && <Nis2Number {...f} field="limitedMinutes" label={INPUT_LABELS['nis2.limitedMinutes']}
+            help="The length of the period of limited availability. Enter 0 if none." />}
+          {ask('usersLimited') && <Nis2Number {...f} field="usersLimited" label={INPUT_LABELS['nis2.usersLimited']} />}
+          {ask('weeklyUnavailableMinutes') && <Nis2Number {...f} field="weeklyUnavailableMinutes" label={INPUT_LABELS['nis2.weeklyUnavailableMinutes']}
+            help="Art. 14(b): the total time the trust service was unavailable within one calendar week." />}
+          <EstimateBox {...f} group="nis2Users" label="User numbers are estimates (recital 32)" />
+          <EstimateBox {...f} group="nis2Durations" label="Durations are estimates" />
+        </Section>
+      )}
+
+      {types.length > 0 && (
+        <Section title="Data and physical access">
+          <Nis2Answer {...f} field="dataCompromised" label={INPUT_LABELS['nis2.dataCompromised']}
+            help="Data stored, transmitted or processed, or the related services offered." />
+          {ask('dataCompromisedMalicious') && n.dataCompromised !== 'no' && (
+            <Nis2Answer {...f} field="dataCompromisedMalicious" label={INPUT_LABELS['nis2.dataCompromisedMalicious']} />
+          )}
+          {ask('usersDataImpacted') && n.dataCompromised !== 'no' && (
+            <Nis2Number {...f} field="usersDataImpacted" label={INPUT_LABELS['nis2.usersDataImpacted']} />
+          )}
+          {ask('dnsMisconfigOnly') && n.dataCompromised === 'yes' && (
+            <Nis2Answer {...f} field="dnsMisconfigOnly" label={INPUT_LABELS['nis2.dnsMisconfigOnly']}
+              help="Art. 5(c): incorrect data for fewer than 1 000 domain names, and no more than 1 % of those you manage, because of misconfiguration, does not count." />
+          )}
+          {ask('dnsMisconfigDomains') && n.dataCompromised === 'yes' && n.dnsMisconfigOnly === 'yes' && (
+            <>
+              <Nis2Number {...f} field="dnsMisconfigDomains" label={INPUT_LABELS['nis2.dnsMisconfigDomains']} />
+              <Nis2Number {...f} field="domainsManaged" label={INPUT_LABELS['nis2.domainsManaged']} />
+            </>
+          )}
+          {ask('physicalAccessCompromised') && <Nis2Answer {...f} field="physicalAccessCompromised" label={INPUT_LABELS['nis2.physicalAccessCompromised']}
+            help="Data centres: physical access to a data centre you operate (Art. 8(d)). Trust services: a restricted area with network and information systems, or its protection (Art. 14(d))." />}
+        </Section>
+      )}
+    </>
+  );
+};
+
 const IncidentForm = (p: FieldProps & { view: PanelView; onSave: () => void; onCancel?: () => void; saving: boolean }) => {
   const f = { form: p.form, setForm: p.setForm, errors: p.errors, readOnly: p.readOnly };
   const zone = p.view.timeZone;
+  const nis2 = p.view.regime === 'nis2';
   return (
     <Stack space="space.300">
       <Text>Times are in {zone}, the time zone in the entity profile. Leave anything you do not know yet empty: Cairn
         treats it as unknown and never guesses.</Text>
 
-      <Section title="When" article="Art. 3(1)">
+      <Section title="When" article={nis2 ? undefined : 'Art. 3(1)'}>
         <TimeInput {...f} field="occurredAt" label={INPUT_LABELS.occurredAt} fromJira={p.view.fromJira} />
         <TimeInput {...f} field="detectedAt" label={INPUT_LABELS.detectedAt} fromJira={p.view.fromJira}
           help="Used for the duration only if the occurrence time is unknown." />
         <TimeInput {...f} field="awareAt" label={INPUT_LABELS.awareAt} fromJira={p.view.fromJira}
-          help="Starts the 24-hour limit for the initial notification (2025/301 Art. 5(1)(a))." />
+          help={nis2 ? 'For your records. The NIS2 deadlines run from when a person confirms the incident as significant (our reading R-17).'
+            : 'Starts the 24-hour limit for the initial notification (2025/301 Art. 5(1)(a)).'} />
         <TimeInput {...f} field="resolvedAt" label={INPUT_LABELS.resolvedAt} fromJira={p.view.fromJira}
           help="Empty while the incident is ongoing: Cairn measures up to now and marks it as an estimate." />
         <EstimateBox {...f} group="times" label="These times are estimates" />
       </Section>
 
+      {nis2 && <Nis2Form {...f} view={p.view} />}
+
+      {!nis2 && <>
       <Section title="Critical services" article="Art. 6">
         <AnswerInput {...f} field="criticalA" label="(a) Affects ICT services or systems that support critical or important functions?" />
         <AnswerInput {...f} field="criticalB" label="(b) Affects financial services that need authorisation or registration, or are supervised?" />
@@ -201,6 +320,7 @@ const IncidentForm = (p: FieldProps & { view: PanelView; onSave: () => void; onC
         <HelperMessage>Gross amounts; Cairn adds the lines up (Art. 7(4)). Leave all empty if not known yet.</HelperMessage>
         <EstimateBox {...f} group="economic" label="These amounts are estimates" />
       </Section>
+      </>}
 
       {!p.readOnly && (
         <Inline space="space.100" alignBlock="center">
@@ -297,6 +417,8 @@ const App = () => {
 
   const readOnly = !view.canEdit;
   const v = view.verdict;
+  const nis2 = view.regime === 'nis2';
+  const t = textFor(view.regime);
 
   return (
     <Stack space="space.300">
@@ -319,9 +441,9 @@ const App = () => {
 
       {!view.hasStored && !editing && (
         <Stack space="space.150">
-          <Heading size="small">DORA classification</Heading>
-          <Text>Cairn checks this incident against the DORA major-incident criteria (Delegated Regulation 2024/1772,
-            Art. 8 and 9). You answer the questions; Cairn shows which thresholds are met. A person confirms the result.</Text>
+          <Heading size="small">{nis2 ? 'NIS2 classification' : 'DORA classification'}</Heading>
+          <Text>Cairn checks this incident against {t.checksLine}. You answer the questions; Cairn shows which
+            {nis2 ? ' criteria' : ' thresholds'} are met. A person confirms the result.</Text>
           {view.service.names.length > 0 && (
             <Text>Affected service: {view.service.names.join(', ')} (from Jira {view.service.source === 'components' ? 'components' : 'Affected services'})</Text>
           )}
@@ -330,7 +452,8 @@ const App = () => {
             <Stack space="space.100">
               <Text>New to Cairn? As a space admin you can load the demo scenario: 7 incidents and 2 Problems in this
                 space, labelled cairn-demo, including a group of three that together meet DORA Art. 8(2). "Remove demo
-                data" on the Cairn page of this space deletes exactly those work items.</Text>
+                data" on the Cairn page of this space deletes exactly those work items.
+                {nis2 ? ' The demo scenario is written for DORA: switch the entity profile to DORA to see it as intended.' : ''}</Text>
               <Inline>
                 <LoadingButton isLoading={busy === 'demo'} onClick={() => void loadDemo()}>Load demo scenario</LoadingButton>
               </Inline>
@@ -342,7 +465,7 @@ const App = () => {
       {v && (
         <Stack space="space.150">
           <Inline space="space.100" alignBlock="center">
-            {verdictLozenge(v.kind)}
+            {verdictLozenge(v.kind, view.regime)}
             <Heading size="small">{v.headline}</Heading>
           </Inline>
           <Text>{v.reason}</Text>
@@ -374,12 +497,14 @@ const App = () => {
 
       {v && (
         <Stack space="space.200">
-          <Heading size="xsmall">Materiality thresholds (Art. 9)</Heading>
-          <Inline space="space.100" alignBlock="center">
-            {resultLozenge(v.criticalServices)}
-            <Text weight="medium">Critical services affected</Text>
-            <Text size="small">Art. 6, required by Art. 8(1)</Text>
-          </Inline>
+          <Heading size="xsmall">{nis2 ? 'Criteria (Implementing Regulation 2024/2690, Arts. 3 to 14)' : 'Materiality thresholds (Art. 9)'}</Heading>
+          {!nis2 && (
+            <Inline space="space.100" alignBlock="center">
+              {resultLozenge(v.criticalServices)}
+              <Text weight="medium">Critical services affected</Text>
+              <Text size="small">Art. 6, required by Art. 8(1)</Text>
+            </Inline>
+          )}
           {v.thresholds.map((t) => <ThresholdRow key={t.id} t={t} />)}
         </Stack>
       )}
@@ -388,7 +513,7 @@ const App = () => {
         accept(o.view);
         setRepeatsVersion((n) => n + 1);
         const what = o.created ? `Created Problem ${o.problemKey} and linked ${o.linked.join(', ')} to it.` : `Linked ${o.linked.join(', ')} under ${o.problemKey}.`;
-        setNotice(o.linked.length ? `${what} Cairn checked the group against Art. 8(2).` : null);
+        setNotice(o.linked.length ? `${what} Cairn checked the group against ${t.groupRule}.` : null);
         setError(o.failed.length
           ? `Not everything was linked: ${o.failed.map((f) => `${f.key} (${f.error})`).join('; ')}. Retry for those incidents.`
           : null);

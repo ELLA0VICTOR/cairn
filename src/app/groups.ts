@@ -2,9 +2,10 @@
 // Pure: no Forge imports, no clock reads. Group membership is decided by a person linking incidents to one
 // Problem (READING R-03); the engine in src/rules decides whether the group meets Art. 8(2).
 import { DateTime } from 'luxon';
-import { NOT_APPLICABLE_TEXT, type ISO, type RecurringResult, type RecurringStatus, type VerdictKind } from '../rules';
+import { NOT_APPLICABLE_TEXT, type ISO, type RecurringResult, type RecurringStatus, type Regime, type VerdictKind } from '../rules';
 import { confirmVerdict, type ActionResult, type Decision, type Override } from './incidentActions';
-import { HEADLINES, formatInZone, verdictView, type DecisionView, type ThresholdView } from './panelView';
+import { formatInZone, verdictView, type DecisionView, type ThresholdView } from './panelView';
+import { textFor } from './regimeText';
 import { readingNotes, type ReadingNote } from './readings';
 
 export type ScoredBy = 'scheduled_check' | 'person';
@@ -48,10 +49,11 @@ export function groupKind(status: RecurringStatus): VerdictKind | undefined {
  */
 export function confirmGroup(
   record: GroupRecord, status: RecurringStatus, expected: VerdictKind, accountId: string, now: ISO, override?: Override,
+  regime?: Regime,
 ): ActionResult<GroupRecord> {
   const kind = groupKind(status);
   if (!kind) {
-    return { ok: false, error: status === 'not_applicable' ? NOT_APPLICABLE_TEXT : 'There is nothing to confirm: fewer than 2 qualifying incidents within 6 months (Art. 8(2)(a)).' };
+    return { ok: false, error: status === 'not_applicable' ? NOT_APPLICABLE_TEXT : `There is nothing to confirm: fewer than 2 qualifying incidents within 6 months (${textFor(regime).groupRule}(a)).` };
   }
   const chosen = override?.verdict ?? expected;
   const withAware: GroupRecord = chosen === 'major' && !record.awareAt ? { ...record, awareAt: now, awareBy: 'person' } : record;
@@ -112,6 +114,26 @@ export const GROUP_LINES: Record<RecurringStatus, string> = {
   not_applicable: NOT_APPLICABLE_TEXT,
 };
 
+/** NIS2: recurring incidents under Implementing Regulation 2024/2690 Art. 4 (there is no "does not apply" case). */
+export const NIS2_GROUP_HEADLINES: Record<RecurringStatus, string> = {
+  meets_8_2: 'Group meets NIS2 Art. 4 (2024/2690)',
+  not_major: 'Group does not meet Art. 4',
+  insufficient: 'Not enough data for the group',
+  not_recurring: 'Not a recurring incident yet',
+  not_applicable: 'Art. 4 does not apply',
+};
+
+export const NIS2_GROUP_LINES: Record<RecurringStatus, string> = {
+  meets_8_2: 'Part of a group that meets NIS2 Art. 4: together they count as one significant incident.',
+  not_major: 'Part of a group that does not meet Art. 4.',
+  insufficient: 'Part of a group that needs more data before Cairn can check Art. 4.',
+  not_recurring: 'Linked to a Problem, but fewer than 2 qualifying incidents within 6 months.',
+  not_applicable: 'Art. 4 does not apply.',
+};
+
+export const groupHeadline = (s: RecurringStatus, regime?: Regime) => (regime === 'nis2' ? NIS2_GROUP_HEADLINES : GROUP_HEADLINES)[s];
+export const groupLine = (s: RecurringStatus, regime?: Regime) => (regime === 'nis2' ? NIS2_GROUP_LINES : GROUP_LINES)[s];
+
 export interface GroupMemberInfo {
   key: string;
   summary: string;
@@ -128,6 +150,7 @@ export interface GroupMemberView {
 }
 
 export interface GroupView {
+  regime: Regime;
   rootCause: string;
   status: RecurringStatus;
   headline: string;
@@ -153,6 +176,7 @@ export function groupView(
   record?: GroupRecord, decision?: DecisionView,
 ): GroupView {
   const summaryOf = (k: string) => info.find((i) => i.key === k)?.summary ?? '';
+  const t = textFor(result.regime);
   const day = (iso?: ISO) => (iso ? DateTime.fromISO(iso, { setZone: true }).setZone(zone).toFormat('d LLL yyyy', { locale: 'en-GB' }) : undefined);
   const excluded = new Map(result.excluded.map((e) => [e.key, e.reason]));
   const dropped = new Set(result.dropped.map((d) => d.key));
@@ -161,17 +185,18 @@ export function groupView(
     key,
     summary: summaryOf(key),
     occurredLabel: day(occurred[key]),
-    verdict: result.memberVerdicts[key] ? HEADLINES[result.memberVerdicts[key].verdict] : undefined,
+    verdict: result.memberVerdicts[key] ? t.verdicts[result.memberVerdicts[key].verdict] : undefined,
     inWindow: result.window.members.includes(key),
     incomplete: result.incompleteMembers.includes(key),
-    note: excluded.get(key) ?? (dropped.has(key) ? 'More than 6 months before the latest incident, so outside the window (Art. 8(2)(a)).' : undefined),
+    note: excluded.get(key) ?? (dropped.has(key) ? `More than 6 months before the latest incident, so outside the window (${t.groupRule}(a)).` : undefined),
   })).sort((a, b) => (occurred[a.key] ?? '').localeCompare(occurred[b.key] ?? ''));
   const collective = result.collective ? verdictView(result.collective) : undefined;
   return {
+    regime: t.regime,
     rootCause: result.rootCause,
     status: result.status,
-    headline: GROUP_HEADLINES[result.status],
-    line: GROUP_LINES[result.status],
+    headline: groupHeadline(result.status, result.regime),
+    line: groupLine(result.status, result.regime),
     reason: result.reason,
     windowLabel: result.window.from && result.window.to ? `${day(result.window.from)} to ${day(result.window.to)}` : undefined,
     members,
@@ -223,10 +248,10 @@ export function monthlyAssessment(
 }
 
 /** "Assessed on 1 Dec 2026 by the scheduled check: 2 groups reviewed, 1 meets Art. 8(2)." */
-export function assessmentText(a: MonthlyAssessment, zone: string): string {
+export function assessmentText(a: MonthlyAssessment, zone: string, regime?: Regime): string {
   const day = DateTime.fromISO(a.at, { setZone: true }).setZone(zone).toFormat('d LLL yyyy', { locale: 'en-GB' });
   const who = a.by === 'scheduled_check' ? 'the scheduled check' : 'a person';
   const n = a.groupsReviewed;
   const m = a.meeting.length;
-  return `Assessed on ${day} by ${who}: ${n} group${n === 1 ? '' : 's'} reviewed, ${m} meet${m === 1 ? 's' : ''} Art. 8(2).${a.demo ? ' (Demo data.)' : ''}`;
+  return `Assessed on ${day} by ${who}: ${n} group${n === 1 ? '' : 's'} reviewed, ${m} meet${m === 1 ? 's' : ''} ${textFor(regime).groupRule}.${a.demo ? ' (Demo data.)' : ''}`;
 }

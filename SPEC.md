@@ -43,11 +43,11 @@ Theme fit ("Build with context"): Cairn uses the context already in Jira: linked
    - Groups of linked incidents with the collective verdict for each.
    - The monthly assessment log ("Assessed on 1 Dec 2026 by the scheduled check: 2 groups reviewed, 1 meets Art. 8(2)").
    - The classify-and-start-clocks action for a group.
-   - Settings: entity profile (Section 8.1), holidays, DORA rules (the NIS2 pack was cut in Phase 4).
+   - Settings: entity profile (Section 8.1) including DORA or NIS2, holidays.
    - Demo controls (admin only): Load demo scenario / Remove demo data.
 3. **Scheduled check** (`scheduledTrigger`, daily): re-scores every group, writes the monthly log entry on the first run of each calendar month, and flags groups that newly meet the test.
 4. **Rovo agent** (`rovo:agent` with `action` modules), optional at runtime: finds likely repeats, explains a verdict in plain words, and drafts the narrative for an initial notification. It never decides the classification. The engine decides and a person confirms.
-5. ~~NIS2 rule pack~~: **cut in Phase 4** (Victor's decision). Cairn covers DORA only; nothing in the app, README or Devpost text promises NIS2.
+5. **NIS2 rule pack** (Section 7.5). Briefly cut in Phase 4, then reinstated by Victor in full: Implementing Regulation 2024/2690 Arts. 3, 4 and 5 to 14, and the Directive 2022/2555 Art. 23(4) deadlines. The entity profile picks DORA or NIS2 (Directive recital 28: DORA applies instead of NIS2 to financial entities).
 
 ## 5. Forge architecture
 
@@ -77,8 +77,9 @@ isNis2EssentialOrImportant: boolean   // 2025/301 Art 5(5)
 authorityDisappliedWeekendRule: boolean // 2025/301 Art 5(6)
 isMicroenterprise: boolean     // Art 8(2) does not apply
 isArt16_1Entity: boolean       // Art 8(2) does not apply
-nis2Enabled: boolean           // NIS2 pack on/off (not built: pack cut in Phase 4)
-nis2AnnualTurnoverEUR?: number // for the 5% test
+regime?: "dora" | "nis2"       // missing = DORA (Phase 4: replaces nis2Enabled; recital 28 makes it one or the other)
+nis2ProviderTypes?: ("dns" | "tld" | "cloud" | "data_centre" | "cdn" | "managed_service" | "marketplace" | "search_engine" | "social_network" | "trust")[]
+nis2AnnualTurnoverEUR?: number // for the 5% test; missing = the 5% test is unknown
 ```
 Defaults for a fresh install: memberState "DE", timeZone "Europe/Berlin", entityType "payment_institution", all flags false. The project page shows a banner until an admin saves the profile once.
 
@@ -175,13 +176,16 @@ Inputs: awareAt, classifiedAt, submissions, profile.
 - For a recurring group: awareAt = group.awareAt. **[READING]** That is when Cairn's check, or a person, first found the group meeting 8(2). Because the check runs monthly, classification usually comes after 24 h, so 5(2) applies: 4 hours from classification. Say this on screen.
 - Cairn never submits anything to a regulator. "Mark as submitted" records the time a person says they sent it.
 
-### 7.5 NIS2 pack (CIR 2024/2690): CUT in Phase 4, not built. Kept here for the record only.
-Only when profile.nis2Enabled.
-- Art 3(1)(a): direct loss > min(500 000, 5% of nis2AnnualTurnoverEUR). If turnover is missing, use 500 000 and mark the result unknown-leaning.
-- Art 3(1)(b)-(d): tradeSecrets, death, health flags.
-- Art 4: same grouping as 7.3 (>= 2 within 6 months, same rootCause), collectively meeting 3(1)(a) by summed direct loss.
-- Clocks (Directive Art 23(4)): early warning awareAt + 24 h, notification awareAt + 72 h, final report notification + 1 month.
-- Out of scope, shown as such: provider-specific criteria in Arts 5 to 14.
+### 7.5 NIS2 pack (CIR 2024/2690), when profile.regime is "nis2"
+Code: `src/rules/nis2.ts` (constants, each quoting LEGAL-TEXT.md), `src/rules/nis2Engine.ts`, dispatch in `src/rules/regime.ts`. Verdict "major" means "significant incident" on screen.
+- Art 3(1)(a): direct loss > min(500 000, 5% of nis2AnnualTurnoverEUR). Above 500 000 always met. At or below 500 000 with no turnover: **unknown** (Phase 4 correction: the earlier "not met" fixture contradicted READING R-11).
+- Art 3(1)(b)-(e): trade secrets, death, health, suspectedly malicious unauthorised access (person's answers).
+- Art 3(1)(g): the Arts 5 to 14 criteria of every provider type in the profile (READING R-19). No type set: unknown.
+- Art 3(2): a person answers "scheduled interruption or planned maintenance?"; yes = not significant; unanswered with a criterion met = not enough data (READING R-18).
+- Arts 5 to 14: every point, strict comparisons; "X % or N users, whichever is smaller" = min(X% of users in the Union, N); above N always met; otherwise needs users in the Union. Durations are entered by a person in minutes (READING R-20).
+- Art 4: same grouping as 7.3 (>= 2 within 6 months, same rootCause, members significant on their own excluded), collectively meeting 3(1)(a) by summed direct loss. No microenterprise exclusion.
+- Clocks (Directive Art 23(4)): early warning confirmation + 24 h; incident notification confirmation + 72 h (24 h when trust services are among the types, second subparagraph); final report one month after the notification was marked as sent; intermediate report only on request and progress report shown as notes. No weekend or holiday shift. Clocks run from the person's confirmation (READING R-17).
+- The demo scenario stays DORA; under NIS2 the demo controls say so.
 
 ### 7.6 Tests and fixtures (must all pass before Phase 2)
 File `src/rules/__tests__/`. Each test name cites the article.
@@ -198,7 +202,7 @@ File `src/rules/__tests__/`. Each test name cites the article.
 - 5(6): flag set -> no shift for initial and intermediate.
 - 5(1)(b)/(c): intermediate = initial + 72 h; final = last intermediate + 1 month; 31 Jan -> 28 Feb (29 Feb in 2028).
 - Time zone: a deadline at 23:30 UTC Friday is Saturday in Europe/Berlin and must shift.
-- ~~NIS2: loss 499 999 with no turnover -> not met; turnover 5 000 000 -> threshold 250 000.~~ (pack cut)
+- NIS2 (`nis2.test.ts`): loss 500 001 met, 500 000 not met; turnover 2 000 000 -> limit 100 000; loss below 500 000 with no turnover -> unknown; every Art 5 to 14 boundary; Art 3(2); Art 4 window and summed loss; Art 23(4) deadlines including the trust 24 h.
 
 ## 8. Settings and states
 
@@ -260,7 +264,7 @@ Fields from 6.1 with one line of help each, citing the article that makes the fi
 7. Optional: ask the Cairn analyst agent in Rovo "Why is the TLS group a major incident?"
 8. Click "Remove demo data" when done.
 Target: a judge sees the main idea in under 5 minutes with no setup beyond step 3.
-Note for judges (in the README and Devpost text): Cairn covers DORA only (Regulation 2022/2554 with Delegated Regulations 2024/1772 and 2025/301). It does not check NIS2.
+Note for judges (in the README and Devpost text): Cairn covers DORA (Regulation 2022/2554 with Delegated Regulations 2024/1772 and 2025/301) and NIS2 for digital infrastructure and digital providers (Implementing Regulation 2024/2690 with Directive 2022/2555 Art. 23(4)). The demo scenario is DORA; to try NIS2, switch the entity profile and classify an incident by hand.
 
 ## 14. Six-day plan with gates (all dates WAT)
 
