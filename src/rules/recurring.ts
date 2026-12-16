@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { RECURRING_MIN_COUNT, RECURRING_WINDOW_MONTHS } from './dora';
 import { decideMajor, type BoolFact, type Facts, type NumFact } from './facts';
 import { classifyIncident, factsFromIncident, parseISO } from './incident';
-import type { Classification, ISO, Profile, Verdict } from './types';
+import type { Classification, ISO, Profile, Regime, Verdict } from './types';
 
 export interface Member {
   key: string; // issue key, e.g. "IS-12"
@@ -22,6 +22,8 @@ export interface GroupOverrides {
 export type RecurringStatus = 'meets_8_2' | 'not_major' | 'insufficient' | 'not_recurring' | 'not_applicable';
 
 export interface RecurringResult {
+  /** Missing = DORA Art. 8(2); 'nis2' = Regulation 2024/2690 Art. 4. */
+  regime?: Regime;
   rootCause: string;
   status: RecurringStatus;
   reason: string;
@@ -41,7 +43,8 @@ export interface RecurringResult {
 export const NOT_APPLICABLE_TEXT = 'DORA Art. 8(2) does not apply to your entity type.';
 
 /** Art 8(2) last subparagraph (dora.ts RECURRING_EXCLUSION): not for microenterprises or Art 16(1) entities. */
-export const recurringRuleApplies = (p: Profile): boolean => !(p.isMicroenterprise || p.isArt16_1Entity);
+export const recurringRuleApplies = (p: Profile): boolean =>
+  p.regime === 'nis2' || !(p.isMicroenterprise || p.isArt16_1Entity); // the exclusion is DORA's; NIS2 Art. 4 has none
 
 // ---------- aggregation ("How Cairn adds these up", READING R-04) ----------
 

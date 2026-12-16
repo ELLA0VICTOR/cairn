@@ -70,7 +70,7 @@ export function applyWeekendRule(due: DateTime, holidays: Set<string>): { due: D
   return { due: day.set({ hour: WEEKEND_SHIFT_HOUR.value, minute: 0, second: 0, millisecond: 0 }), shifted: true };
 }
 
-const statusFor = (due: DateTime, submittedAt: ISO | undefined, now: DateTime): ClockStatus => {
+export const statusFor = (due: DateTime, submittedAt: ISO | undefined, now: DateTime): ClockStatus => {
   if (submittedAt) return 'submitted';
   if (now.toMillis() > due.toMillis()) return 'overdue';
   // READING: R-13 (the warning lead time is a product choice, not law).

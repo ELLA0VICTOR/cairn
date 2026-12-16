@@ -5,16 +5,18 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ALL_CITATIONS } from '../dora';
+import { ALL_NIS2_CITATIONS } from '../nis2';
 
 const root = join(__dirname, '..', '..', '..');
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 const legalText = norm(readFileSync(join(root, 'docs', 'LEGAL-TEXT.md'), 'utf8'));
 
-const WORDS: Record<number, string[]> = { 1: ['one'], 2: ['two', 'twice'], 4: ['four'], 12: ['noon'] };
+const WORDS: Record<number, string[]> = { 1: ['one'], 2: ['two', 'twice'], 4: ['four'], 12: ['noon'], 0.1: ['0,1'], 1_000_000: ['1 million'] };
 const numberForms = (n: number) => [String(n), n.toLocaleString('en-US').replace(/,/g, ' '), ...(WORDS[n] ?? [])];
 
-describe('dora.ts citations', () => {
-  for (const [name, c] of Object.entries(ALL_CITATIONS)) {
+for (const [file, citations] of [['dora.ts', ALL_CITATIONS], ['nis2.ts', ALL_NIS2_CITATIONS]] as const)
+describe(`${file} citations`, () => {
+  for (const [name, c] of Object.entries(citations)) {
     it(`${c.article} (${name}): the quote appears word for word in docs/LEGAL-TEXT.md`, () => {
       expect(legalText).toContain(norm(c.quote));
     });

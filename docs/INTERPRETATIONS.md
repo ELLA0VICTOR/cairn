@@ -1,6 +1,6 @@
 # Cairn's readings of the law
 
-Cairn applies the text of Commission Delegated Regulations (EU) 2024/1772 and 2025/301 as quoted in [LEGAL-TEXT.md](LEGAL-TEXT.md). Where the text leaves a choice open, Cairn makes one. Each choice is listed here, marked in the code with `// READING: R-xx`, and shown in the app with an "Our reading" tag. These are our interpretations, not the law, and not legal advice. Check them with your compliance team.
+Cairn applies the text of Commission Delegated Regulations (EU) 2024/1772 and 2025/301 (DORA), and of Commission Implementing Regulation (EU) 2024/2690 and Directive (EU) 2022/2555 Art. 23 (NIS2), as quoted in [LEGAL-TEXT.md](LEGAL-TEXT.md). Where the text leaves a choice open, Cairn makes one. Each choice is listed here, marked in the code with `// READING: R-xx`, and shown in the app with an "Our reading" tag. These are our interpretations, not the law, and not legal advice. Check them with your compliance team.
 
 Each entry gives the words of the law, what Cairn does, why, and the one line the app shows.
 
@@ -33,6 +33,7 @@ Each entry gives the words of the law, what Cairn does, why, and the one line th
   - **Duration:** the sum of member durations, compared with 24 hours. **Downtime on services supporting critical or important functions:** the sum, compared with 2 hours.
   - **Member States:** the union of all members' lists, two or more.
   - **Economic impact:** the sum of all members' Art. 7 totals, compared with EUR 100 000.
+  - **NIS2 (2024/2690 Art. 4(c)):** only Art. 3(1)(a) counts there, so Cairn adds up the members' direct financial losses and compares the sum with the Art. 3(1)(a) limit.
 - **Why:** the Regulation does not say how to combine the criteria. Summing measures the combined impact, which is what "collectively" points to. The largest denominator keeps percentages conservative. Yes/no criteria cannot be summed, so any member counts.
 - **App:** "Our reading: numbers are added up across the incidents; yes/no answers count if true for any incident."
 
@@ -107,3 +108,27 @@ Each entry gives the words of the law, what Cairn does, why, and the one line th
 - **Cairn:** the intermediate and final report deadlines run from the submission times a person records with "Mark as submitted", not from the earlier due times. Cairn never submits anything to a regulator.
 - **Why:** the Regulation counts from submission.
 - **App:** "Our reading: each deadline counts from when you marked the previous report as sent."
+
+## R-17: When a NIS2 entity "becomes aware" of a significant incident
+- **Law:** Directive 2022/2555 Art. 23(4)(a) and (b): "within 24 hours of becoming aware of the significant incident" and "within 72 hours of becoming aware of the significant incident". Recital 31 of 2024/2690: an entity is aware "after having a reasonable degree of certainty that a significant incident has occurred".
+- **Cairn:** the early warning and the incident notification run from the moment a person confirms the incident as significant in Cairn. Cairn does not back-date the confirmation. If the entity became aware earlier, the earlier time is the one that counts, and the person should report by it.
+- **Why:** the reasonable degree of certainty is a person's judgement, and Cairn starts no clock without a person pressing Confirm.
+- **App:** "Our reading: the NIS2 deadlines run from when a person confirmed the incident as significant."
+
+## R-18: Scheduled interruptions and planned maintenance
+- **Law:** 2024/2690 Art. 3(2): "Incidents that affect the availability of the service shall not be considered significant ... where they are caused by scheduled interruptions or planned maintenance ..."
+- **Cairn:** asks a person whether the incident was caused by a scheduled interruption or planned maintenance. If yes, it is not significant. If a criterion is met and the question is unanswered, the verdict is "not enough data".
+- **Why:** only the entity knows whether an interruption was scheduled. Cairn applies the exclusion to the whole incident, as the person answers it; if only part of the impact was scheduled, the person should answer no and enter only the unscheduled impact.
+- **App:** "Our reading: you decide whether an interruption was scheduled or planned maintenance (Art. 3(2))."
+
+## R-19: Providers of more than one type, and trust service providers
+- **Law:** 2024/2690 Art. 3(1)(g): "one or more of the criteria laid down in Articles 5 to 14 are met." Directive 2022/2555 Art. 23(4), second subparagraph: "By way of derogation from the first subparagraph, point (b), a trust service provider shall, with regard to significant incidents that have an impact on the provision of its trust services, notify the CSIRT or, where applicable, the competent authority, without undue delay and in any event within 24 hours of becoming aware of the significant incident."
+- **Cairn:** checks the criteria of every provider type chosen in the entity profile. When trust services are among them, the incident notification is due within 24 hours for every incident.
+- **Why:** Cairn does not know which of the entity's services an incident hit; checking all chosen types and using the shorter deadline never misses a duty. A person can still decide that a criterion does not apply to the service concerned.
+- **App:** "Our reading: Cairn checks every provider type in your profile, and uses 24 hours for the notification if trust services are among them."
+
+## R-20: "More than one hour" periods and the calendar week
+- **Law:** 2024/2690 Arts. 5(b), 6(b), 7(b), 8(b), 9(b), 10(b) ("for a period of more than one hour") and 14(b) ("for more than one hour, in a calendar week"). Recital 35 describes how durations are measured.
+- **Cairn:** the person enters the length of each period in minutes; Cairn compares it strictly with 60 minutes. For Art. 14(b), the person enters the total unavailable time in the calendar week concerned.
+- **Why:** Cairn has no monitoring data, so it cannot measure response times or availability itself.
+- **App:** "Our reading: you enter how long each period lasted; for trust services, the total within one calendar week."

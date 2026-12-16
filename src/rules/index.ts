@@ -11,3 +11,9 @@ export {
   applyWeekendRule, computeClocks, shiftDisappliedForInitialAndIntermediate, LATE_NOTICE_TEXT, UPDATED_INTERMEDIATE_TEXT,
 } from './clocks';
 export type { Clock, ClockInput, Clocks, ClockStatus } from './clocks';
+export { classifyFor, assessGroupFor, clocksFor, regimeOf } from './regime';
+export {
+  classifyNis2, assessNis2Group, computeNis2Clocks, lossCriterion, lossLimit, NIS2_CLOCK_TITLES,
+  INTERMEDIATE_ON_REQUEST_TEXT, PROGRESS_REPORT_TEXT,
+} from './nis2Engine';
+export { PROVIDER_ARTICLES, PROVIDER_NAMES } from './nis2';

@@ -13,7 +13,7 @@
 
 export interface Citation<T> {
   value: T;
-  regulation: '2024/1772' | '2025/301';
+  regulation: '2024/1772' | '2025/301' | '2024/2690' | '2022/2555';
   article: string;
   quote: string;
 }

@@ -18,6 +18,10 @@ export const READING_TEXT: Record<string, string> = {
   'R-14': 'Our reading: questions that need business judgement are answered by you.',
   'R-15': 'Our reading: only downtime on services you mark as supporting critical or important functions counts.',
   'R-16': 'Our reading: each deadline counts from when you marked the previous report as sent.',
+  'R-17': 'Our reading: the NIS2 deadlines run from when a person confirmed the incident as significant.',
+  'R-18': 'Our reading: you decide whether an interruption was scheduled or planned maintenance (Art. 3(2)).',
+  'R-19': 'Our reading: Cairn checks every provider type in your profile, and uses 24 hours for the notification if trust services are among them.',
+  'R-20': 'Our reading: you enter how long each period lasted; for trust services, the total within one calendar week.',
 };
 
 export interface ReadingNote {
