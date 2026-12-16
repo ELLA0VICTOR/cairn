@@ -64,7 +64,7 @@ Theme fit ("Build with context"): Cairn uses the context already in Jira: linked
 - Scopes (minimum): `read:jira-work`, `write:jira-work`, `storage:app`. Add `read:jira-user` only if display names are needed and not returned already. No egress to outside hosts: Cairn makes no external calls at all. That keeps the security review simple and the "Runs on Atlassian" story clean.
 - Data placement:
   - Per incident: issue property `cairn` (JSON, Section 6.2). The data travels with the work item and is visible to JQL through the entity property index.
-  - App-wide: KVS keys `profile`, `holidays`, `settings:{projectId}` (incident work types chosen for a space; added in Phase 2), `groups:{groupId}`, `assessments:{yyyy-mm}`, `demo:created` (list of demo issue keys), `audit:{id}`. Forge KVS keys may contain only letters, digits, spaces and `: . _ - #` (no `/`); confirmed in Phase 0.
+  - App-wide: KVS keys `profile`, `holidays`, `settings:{projectId}` (incident work types chosen for a space; added in Phase 2), `groups:{groupId}`, `assessments:{yyyy-mm}`, `demo:created` (list of demo issue keys), `audit:{id}`, `accounts:{accountId}` (where each stored account ID appears, for account-closure erasure; added in Phase 3), `privacy:lastRun`. Forge KVS keys may contain only letters, digits, spaces and `: . _ - #` (no `/`); confirmed in Phase 0.
 
 ## 6. Data model
 
