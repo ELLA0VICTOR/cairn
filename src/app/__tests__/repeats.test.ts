@@ -1,6 +1,7 @@
 // SPEC 9: likely repeats are a suggestion (READING R-03: a person decides the root cause by linking).
 import { describe, expect, it } from 'vitest';
 import { DEMO_INCIDENTS } from '../../demo/scenario';
+import { demoIncidentFields } from '../../demo/plan';
 import {
   adfToText, findLikelyRepeats, problemDescription, suggestProblemSummary, withinMonths, words, type RepeatSource,
 } from '../repeats';
@@ -18,6 +19,16 @@ describe('likely repeats (SPEC 9)', () => {
     expect(r.find((c) => c.key === 'DEMO-D')).toMatchObject({ withinWindow: false });
     expect(r.find((c) => c.key === 'DEMO-D')!.reason).toContain('more than 6 months apart (Art. 8(2)(a))');
     expect(r.find((c) => c.key === 'DEMO-A1')!.withinWindow).toBe(true);
+  });
+
+  it('the demo loader\'s note in every description does not make demo incidents look alike', () => {
+    const withNote = (id: string) => {
+      const d = DEMO_INCIDENTS.find((x) => x.id === id)!;
+      const text = adfToText(demoIncidentFields(d, '1', '2').description);
+      return { ...source(id), description: text };
+    };
+    const r = findLikelyRepeats(withNote('A3'), ALL.map(withNote));
+    expect(r.map((c) => c.key).sort()).toEqual(['DEMO-A1', 'DEMO-A2', 'DEMO-D']);
   });
 
   it('never suggests the incident itself', () => {

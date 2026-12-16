@@ -46,7 +46,10 @@ export function words(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
 }
 
-const wordSet = (s: RepeatSource) => new Set(words(`${s.summary} ${s.description}`));
+/** The note the demo loader adds to every demo description; it must not make demo incidents look alike. */
+export const DEMO_NOTE = /Cairn demo data\. Jira's created date cannot be backdated[^)]*\)\.?/g;
+
+const wordSet = (s: RepeatSource) => new Set(words(`${s.summary} ${s.description.replace(DEMO_NOTE, ' ')}`));
 
 const parse = (iso?: ISO) => {
   if (!iso) return undefined;
