@@ -49,7 +49,7 @@ export interface StoredClassification extends Classification {
 export const asStored = (v: unknown): StoredClassification | undefined =>
   v && typeof v === 'object' && (v as { version?: unknown }).version === PROPERTY_VERSION ? (v as StoredClassification) : undefined;
 
-/** KVS `profile` (SPEC 6.1). NIS2 fields arrive with the NIS2 pack. */
+/** KVS `profile` (SPEC 6.1). Cairn checks DORA only (the NIS2 pack was cut in Phase 4). */
 export interface StoredProfile extends Profile {
   savedAt?: ISO;
   savedBy?: string;

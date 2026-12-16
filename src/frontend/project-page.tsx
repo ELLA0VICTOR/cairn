@@ -25,8 +25,8 @@ const ZONE_FOR: Record<string, string> = {
 const ZONES = [...new Set([...Object.values(ZONE_FOR), 'Atlantic/Canary', 'Atlantic/Azores', 'Atlantic/Madeira'])].sort();
 
 const FLAGS: { key: keyof Profile; label: string; help: string }[] = [
-  { key: 'isNis2EssentialOrImportant', label: 'Essential or important entity under NIS2 (Directive 2022/2555, Art. 3)',
-    help: 'No weekend or holiday extension for the initial notification and intermediate report (2025/301 Art. 5(5)).' },
+  { key: 'isNis2EssentialOrImportant', label: 'Also an essential or important entity (Directive 2022/2555, Art. 3)',
+    help: 'Used only for the DORA deadlines: no weekend or holiday extension for the initial notification and intermediate report (2025/301 Art. 5(5)). Cairn checks DORA only.' },
   { key: 'authorityDisappliedWeekendRule', label: 'Your competent authority has disapplied the weekend extension',
     help: 'No weekend or holiday extension for the initial notification and intermediate report (2025/301 Art. 5(6)).' },
   { key: 'isMicroenterprise', label: 'Microenterprise',
@@ -271,6 +271,12 @@ const GroupsSection = ({ data, busy, run }: { data: ProjectPageData; busy: strin
           Regulation 2024/1772). Cairn checks every group daily. A person confirms any classification.</Text>
       </Stack>
       {!applies && <SectionMessage appearance="information"><Text>{NOT_APPLICABLE_TEXT}</Text></SectionMessage>}
+      {applies && data.isJsm && !data.canDecide && (
+        <SectionMessage appearance="information">
+          <Text>You can view the groups. To confirm a group's classification or mark its reports as sent, you need
+            permission to edit work items in this space.</Text>
+        </SectionMessage>
+      )}
       {data.groupsError && <ErrorBox title="Cairn could not load the groups" message={data.groupsError} />}
       {applies && data.groups.length === 0 && !data.groupsError && (
         <Text>No groups yet. Open an incident and use "Likely repeats" to link incidents with the same root cause
@@ -285,9 +291,11 @@ const GroupsSection = ({ data, busy, run }: { data: ProjectPageData; busy: strin
       ))}
       {applies && data.isJsm && (
         <Inline space="space.100" alignBlock="center">
-          <LoadingButton isLoading={busy === 'check'} onClick={() => run('check', 'checkGroups', 'Checked every group in this space now.')}>
-            Check groups now
-          </LoadingButton>
+          {data.canDecide && (
+            <LoadingButton isLoading={busy === 'check'} onClick={() => run('check', 'checkGroups', 'Checked every group in this space now.')}>
+              Check groups now
+            </LoadingButton>
+          )}
           <Text size="small">{data.lastCheckRunAt
             ? `Scheduled check last ran ${new Date(data.lastCheckRunAt).toUTCString()}${data.lastCheckSummary ? `: ${data.lastCheckSummary}` : ''}.`
             : 'The scheduled check runs once a day.'}</Text>

@@ -43,11 +43,11 @@ Theme fit ("Build with context"): Cairn uses the context already in Jira: linked
    - Groups of linked incidents with the collective verdict for each.
    - The monthly assessment log ("Assessed on 1 Dec 2026 by the scheduled check: 2 groups reviewed, 1 meets Art. 8(2)").
    - The classify-and-start-clocks action for a group.
-   - Settings: entity profile (Section 8.1), holidays, rule packs (DORA always on, NIS2 optional).
+   - Settings: entity profile (Section 8.1), holidays, DORA rules (the NIS2 pack was cut in Phase 4).
    - Demo controls (admin only): Load demo scenario / Remove demo data.
 3. **Scheduled check** (`scheduledTrigger`, daily): re-scores every group, writes the monthly log entry on the first run of each calendar month, and flags groups that newly meet the test.
 4. **Rovo agent** (`rovo:agent` with `action` modules), optional at runtime: finds likely repeats, explains a verdict in plain words, and drafts the narrative for an initial notification. It never decides the classification. The engine decides and a person confirms.
-5. **NIS2 rule pack** (optional, first cut): the same recurring-incident machinery for NIS2 CIR 2024/2690 Art. 4.
+5. ~~NIS2 rule pack~~: **cut in Phase 4** (Victor's decision). Cairn covers DORA only; nothing in the app, README or Devpost text promises NIS2.
 
 ## 5. Forge architecture
 
@@ -77,7 +77,7 @@ isNis2EssentialOrImportant: boolean   // 2025/301 Art 5(5)
 authorityDisappliedWeekendRule: boolean // 2025/301 Art 5(6)
 isMicroenterprise: boolean     // Art 8(2) does not apply
 isArt16_1Entity: boolean       // Art 8(2) does not apply
-nis2Enabled: boolean           // NIS2 pack on/off
+nis2Enabled: boolean           // NIS2 pack on/off (not built: pack cut in Phase 4)
 nis2AnnualTurnoverEUR?: number // for the 5% test
 ```
 Defaults for a fresh install: memberState "DE", timeZone "Europe/Berlin", entityType "payment_institution", all flags false. The project page shows a banner until an admin saves the profile once.
@@ -175,7 +175,7 @@ Inputs: awareAt, classifiedAt, submissions, profile.
 - For a recurring group: awareAt = group.awareAt. **[READING]** That is when Cairn's check, or a person, first found the group meeting 8(2). Because the check runs monthly, classification usually comes after 24 h, so 5(2) applies: 4 hours from classification. Say this on screen.
 - Cairn never submits anything to a regulator. "Mark as submitted" records the time a person says they sent it.
 
-### 7.5 NIS2 pack (CIR 2024/2690) **[LAW, paraphrased; verify]**
+### 7.5 NIS2 pack (CIR 2024/2690): CUT in Phase 4, not built. Kept here for the record only.
 Only when profile.nis2Enabled.
 - Art 3(1)(a): direct loss > min(500 000, 5% of nis2AnnualTurnoverEUR). If turnover is missing, use 500 000 and mark the result unknown-leaning.
 - Art 3(1)(b)-(d): tradeSecrets, death, health flags.
@@ -198,7 +198,7 @@ File `src/rules/__tests__/`. Each test name cites the article.
 - 5(6): flag set -> no shift for initial and intermediate.
 - 5(1)(b)/(c): intermediate = initial + 72 h; final = last intermediate + 1 month; 31 Jan -> 28 Feb (29 Feb in 2028).
 - Time zone: a deadline at 23:30 UTC Friday is Saturday in Europe/Berlin and must shift.
-- NIS2: loss 499 999 with no turnover -> not met; turnover 5 000 000 -> threshold 250 000.
+- ~~NIS2: loss 499 999 with no turnover -> not met; turnover 5 000 000 -> threshold 250 000.~~ (pack cut)
 
 ## 8. Settings and states
 
@@ -260,6 +260,7 @@ Fields from 6.1 with one line of help each, citing the article that makes the fi
 7. Optional: ask the Cairn analyst agent in Rovo "Why is the TLS group a major incident?"
 8. Click "Remove demo data" when done.
 Target: a judge sees the main idea in under 5 minutes with no setup beyond step 3.
+Note for judges (in the README and Devpost text): Cairn covers DORA only (Regulation 2022/2554 with Delegated Regulations 2024/1772 and 2025/301). It does not check NIS2.
 
 ## 14. Six-day plan with gates (all dates WAT)
 
@@ -287,7 +288,7 @@ Never cut: engine tests, Art 8(2) group verdict, one-click Problem, clocks with 
 2. 0:25 to 0:55 Problem: the rule (Art 8(2)), the monthly duty, the 4-hour clock; no JSM tool checks it.
 3. 0:55 to 3:30 Demo on a clean site: load scenario; panel verdict; group page with "How Cairn adds these up"; confirm; clocks with the 5(2) note; Group B not major; Incident C single major; Rovo explains.
 4. 3:30 to 4:15 How it is built: Forge modules, pure rules engine with tests from the legal text, data kept on the work items, no outside calls.
-5. 4:15 to 4:45 Who it is for, and what is next (NIS2 pack, regulator report templates).
+5. 4:15 to 4:45 Who it is for, and what is next (regulator report templates). Do not mention NIS2.
 
 ## 16. Risks
 

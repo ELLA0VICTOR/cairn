@@ -496,6 +496,8 @@ export interface ProjectPageData {
   assessments: { month: string; text: string }[];
   demo?: { projectKey: string; count: number; loadedAt: string };
   canManageDemo: boolean;
+  /** EDIT_ISSUES in this space: may confirm groups and run "Check groups now". */
+  canDecide: boolean;
   /** Latest audit entries for this space and site-wide settings; only for space and Jira admins. */
   audit?: { at: string; atLabel: string; by: string; action: string; issueKey?: string; detail: string }[];
 }
@@ -589,6 +591,7 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
     assessments,
     demo: demo?.keys.length ? { projectKey: demo.projectKey, count: demo.keys.length, loadedAt: demo.loadedAt } : undefined,
     canManageDemo: canEditSpace && isJsm,
+    canDecide,
     audit: auditList,
   };
 }
@@ -651,6 +654,8 @@ resolver.define('checkGroups', ({ context }) => guard<ProjectPageData>(async () 
   const ctx = context as Ctx;
   const project = await getProject(projectIdFrom(ctx));
   if (project.projectTypeKey !== 'service_desk') return { ok: false, error: NOT_INCIDENT };
+  const perms = parsePermissions(await getProjectPermissions(project.key, ['EDIT_ISSUES']), ['EDIT_ISSUES']);
+  if (!perms.EDIT_ISSUES) return { ok: false, error: 'You need permission to edit work items in this space to check the groups now. The scheduled check runs once a day.' };
   const { profile } = await loadProfile();
   const now = nowISO();
   const groups = await loadAllGroups(`project = ${project.id}`, 'user');
