@@ -13,7 +13,7 @@ export const resultLozenge = (r: 'met' | 'not_met' | 'unknown') =>
       : <Lozenge appearance="moved">unknown</Lozenge>;
 
 export const ErrorBox = ({ message, onRetry, title }: { message: string; onRetry?: () => void; title?: string }) => (
-  <SectionMessage appearance="error" title={title ?? 'Something went wrong'}>
+  <SectionMessage appearance="error" title={title ?? 'Cairn could not do that'}>
     <Stack space="space.100">
       <Text>{message}</Text>
       {onRetry && <Inline><Button onClick={onRetry}>Retry</Button></Inline>}
