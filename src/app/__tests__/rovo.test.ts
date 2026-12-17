@@ -50,7 +50,7 @@ describe('Rovo agent "Cairn analyst" (SPEC 10)', () => {
       current: { key: 'ITO-2', summary: 'Payments API down', services: ['Payments API'] },
       candidates: [{ key: 'ITO-1', summary: 'Payments API slow', services: ['Payments API'], reason: 'Same affected service', withinWindow: true }],
     });
-    expect(a.likelyRepeats[0]).toMatchObject({ key: 'ITO-1', why: 'Same affected service', withinSixMonths: true });
+    expect(a.likelyRepeats[0]).toMatchObject({ key: 'ITO-1', why: 'Same affected service', withinSixMonthsOfThisIncident: true });
     expect(a.note).toContain('A person decides');
     expect(repeatsAnswer({ current: a.likelyRepeats[0] as never, candidates: [] }).note).toContain('no likely repeats');
   });

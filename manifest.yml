@@ -129,6 +129,7 @@ permissions:
     - read:jira-work
     - write:jira-work
     - storage:app
+    - report:personal-data
 app:
   runtime:
     name: nodejs24.x

@@ -111,9 +111,10 @@ export function repeatsAnswer(r: RepeatAnswerInput) {
     ...(r.rootCause ? { linkedUnderProblem: r.rootCause } : {}),
     likelyRepeats: r.candidates.map((c) => ({
       key: c.key, summary: c.summary, occurred: c.occurredLabel, services: c.services, why: c.reason,
-      withinSixMonths: c.withinWindow, ...(c.rootCause ? { alreadyLinkedUnder: c.rootCause } : {}),
+      withinSixMonthsOfThisIncident: c.withinWindow, ...(c.rootCause ? { alreadyLinkedUnder: c.rootCause } : {}),
     })),
     note: r.candidates.length ? SUGGESTION_LINE : 'Cairn found no likely repeats in the last 12 months.',
+    window: 'withinSixMonthsOfThisIncident compares each date with this incident only. Whether a group counts as recurring is tested between the group members themselves (Our reading R-02), so an incident can be within 6 months of this one and still fall outside the group\'s window.',
     howToLink: 'Open the Cairn panel on the incident, section "Likely repeats", to link them under one Problem.',
   };
 }
