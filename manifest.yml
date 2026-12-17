@@ -7,6 +7,20 @@ modules:
       render: native
       title: Cairn
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  # Jira shows the issue panel's button only to people who can edit the work item. People who can only view it get
+  # the same screen, read only, in the issue's right-hand sidebar. Editors keep the panel, so they never see it twice.
+  jira:issueContext:
+    - key: cairn-incident-context
+      resource: incident-panel
+      resolver:
+        function: resolver
+      render: native
+      title: Cairn
+      label: Cairn (view only)
+      displayConditions:
+        projectType: service_desk
+        not:
+          hasIssuePermission: EDIT_ISSUES
   jira:projectPage:
     - key: cairn-project-page
       resource: project-page

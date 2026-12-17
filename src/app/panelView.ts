@@ -33,6 +33,15 @@ export interface ClockView {
   canUndo: boolean;
 }
 
+/** A report a person marked as sent under the rules of an earlier confirmation (the profile switched since). */
+export interface EarlierReportView {
+  kind: Clock['kind'];
+  title: string;
+  submittedLabel?: string;
+  submittedCount?: number;
+  canUndo: boolean;
+}
+
 export interface ThresholdView {
   id: string;
   article: string;
@@ -104,6 +113,7 @@ export interface PanelView {
   /** Earliest allowed sent time (the classification), for help text. */
   classifiedLabel?: string;
   clocks?: ClockView[];
+  earlierReports?: EarlierReportView[];
   readings: ReadingNote[];
   /** The recurring-incident group this incident is linked into, if any (SPEC 7.3). */
   group?: GroupView;
@@ -229,6 +239,25 @@ function clockViews(stored: Decision, profile: Profile, holidays: string[], now:
   return { views, readings: c.readings };
 }
 
+/**
+ * Reports marked as sent under the rules of a confirmation that no longer counts. They block a new confirmation
+ * (incidentActions), so each one can be undone here, latest first, without switching the profile back.
+ */
+function earlierReportViews(d: Decision, regime: Regime, zone: string, canEdit: boolean): EarlierReportView[] {
+  const titles = textFor(regime).clockTitles;
+  const intermediates = d.intermediateSubmittedAt ?? [];
+  const out: EarlierReportView[] = [];
+  if (d.initialSubmittedAt) {
+    out.push({ kind: 'initial', title: titles.initial, submittedLabel: formatInZone(d.initialSubmittedAt, zone), canUndo: canEdit && intermediates.length === 0 });
+  }
+  if (intermediates.length) {
+    out.push({ kind: 'intermediate', title: titles.intermediate, submittedLabel: formatInZone(intermediates[intermediates.length - 1], zone),
+      submittedCount: intermediates.length, canUndo: canEdit && !d.finalSubmittedAt });
+  }
+  if (d.finalSubmittedAt) out.push({ kind: 'final', title: titles.final, submittedLabel: formatInZone(d.finalSubmittedAt, zone), canUndo: canEdit });
+  return out;
+}
+
 /** Confirmation, confirm and override buttons, and clocks: the same for one incident and for a group. */
 export interface DecisionView {
   confirmation?: ConfirmationView;
@@ -244,6 +273,8 @@ export interface DecisionView {
   /** The viewer may confirm, withdraw and mark reports as sent. */
   canEdit: boolean;
   regime: Regime;
+  /** Reports still marked as sent under the rules of a confirmation that no longer counts; undo them to confirm again. */
+  earlierReports?: EarlierReportView[];
 }
 
 /**
@@ -274,7 +305,8 @@ export function decisionView(
   let canConfirm = false;
   let canOverride = false;
   let overrideTo: DecisionView['overrideTo'];
-  if (canEdit && cairnKind && cairnKind !== 'insufficient') {
+  const earlier = confirmation?.otherRegime ? earlierReportViews(d, confirmation.otherRegime, zone, canEdit) : [];
+  if (canEdit && cairnKind && cairnKind !== 'insufficient' && earlier.length === 0) {
     const settled = (chosen: VerdictKind) => !!confirmation && confirmation.matchesCurrent && confirmation.verdict === chosen;
     overrideTo = cairnKind === 'major' ? 'not_major' : 'major';
     canConfirm = !settled(cairnKind);
@@ -290,7 +322,7 @@ export function decisionView(
   return {
     confirmation, canConfirm, canOverride, overrideTo: canOverride ? overrideTo : undefined,
     nowLocal: isoToLocal(now, zone), classifiedLabel: confirmation?.atLabel, clocks, readings, cairnKind, canEdit,
-    regime: regimeOf(profile),
+    regime: regimeOf(profile), ...(earlier.length ? { earlierReports: earlier } : {}),
   };
 }
 
@@ -321,6 +353,7 @@ export function buildPanelView(i: PanelInputs): PanelView {
   const linkBlockedReason = linkBlocked(i.canEdit, i.canCreate ?? false, i.canLink ?? false);
   let verdict: VerdictView | undefined;
   let confirmation: ConfirmationView | undefined;
+  let earlierReports: EarlierReportView[] | undefined;
   let clocks: ClockView[] | undefined;
   let canConfirm = false;
   let canOverride = false;
@@ -331,7 +364,7 @@ export function buildPanelView(i: PanelInputs): PanelView {
     v.readings.forEach((r) => readings.add(r));
     verdict = verdictView(v);
     const d = decisionView(i.stored, v.verdict, i.profile, i.holidays, i.now, i.canEdit);
-    ({ confirmation, canConfirm, canOverride, overrideTo, clocks } = d);
+    ({ confirmation, canConfirm, canOverride, overrideTo, clocks, earlierReports } = d);
     d.readings.forEach((r) => readings.add(r));
   }
 
@@ -345,6 +378,7 @@ export function buildPanelView(i: PanelInputs): PanelView {
     canConfirm,
     canOverride,
     overrideTo,
+    ...(earlierReports ? { earlierReports } : {}),
     nowLocal,
     classifiedLabel: confirmation?.atLabel,
     clocks,

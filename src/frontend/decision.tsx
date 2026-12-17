@@ -144,9 +144,29 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
           {!c.matchesCurrent && (
             <SectionMessage appearance="warning">
               <Text>{c.otherRegime ? 'The rules changed after this was confirmed.' : 'The facts changed after this was confirmed.'} Cairn now
-                reads it as "{VERDICT_NAMES[cairnKind]}". Confirm again if you agree.</Text>
+                reads it as "{VERDICT_NAMES[cairnKind]}".{d.earlierReports ? '' : ' Confirm again if you agree.'}</Text>
             </SectionMessage>
           )}
+        </Stack>
+      )}
+      {c?.otherRegime && d.earlierReports && (
+        <Stack space="space.100">
+          <Heading size="xsmall">Reports marked as sent under the {c.otherRegime === 'nis2' ? 'NIS2' : 'DORA'} rules</Heading>
+          {d.earlierReports.map((r) => (
+            <Inline key={r.kind} space="space.100" alignBlock="center">
+              <Text>{r.title}: marked as sent{r.submittedCount && r.submittedCount > 1 ? ` (${r.submittedCount} times, latest` : ''}
+                {' '}{r.submittedLabel}{r.submittedCount && r.submittedCount > 1 ? ')' : ''}.</Text>
+              {r.canUndo && !readOnly && (
+                <LoadingButton spacing="compact" appearance="subtle" isLoading={busy === k(`undo-${r.kind}`)}
+                  onClick={() => act(k(`undo-${r.kind}`), actions.undo, { ...payload, kind: r.kind }, 'Mark removed.')}>
+                  Undo
+                </LoadingButton>
+              )}
+            </Inline>
+          ))}
+          <Text size="small">{readOnly
+            ? `A person with permission to edit work items here can undo these marks, then confirm under the ${d.regime === 'nis2' ? 'NIS2' : 'DORA'} rules.`
+            : `To confirm under the ${d.regime === 'nis2' ? 'NIS2' : 'DORA'} rules, undo these marks first, latest first. Each mark and each undo stays in the audit log.`}</Text>
         </Stack>
       )}
       {!overrideOpen && (d.canConfirm || d.canOverride || (c && !readOnly)) && (
