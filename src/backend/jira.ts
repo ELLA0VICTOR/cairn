@@ -123,6 +123,11 @@ export const deleteProperty = (issueKey: string, as: Actor = 'user') =>
 export const getProjectPermissions = (projectKey: string, permissions: readonly string[]) =>
   call<unknown>(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permissions.join(',')}`);
 
+/** Issue-level check. On Jira Service Management spaces the space-level answer can say "yes" for people who are only
+ *  portal customers (the scheme grants Edit to "Service Desk Customer - Portal Access"), so decisions check the work items. */
+export const getIssuePermissions = (issueKey: string, permissions: readonly string[]) =>
+  call<unknown>(route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=${permissions.join(',')}`);
+
 export const getGlobalPermissions = (permissions: readonly string[]) =>
   call<unknown>(route`/rest/api/3/mypermissions?permissions=${permissions.join(',')}`);
 

@@ -29,7 +29,7 @@ import {
 } from '../app/workTypes';
 import {
   JiraError, createIssue, createLink, deleteLink, getFields, getGlobalPermissions, getIssue, getIssueLinks, getLinkTypes,
-  deleteIssue, getProject, getProjectPermissions, getProjectWorkTypes, getProperty, searchJql, setProperty, type IssueJson,
+  deleteIssue, getIssuePermissions, getProject, getProjectPermissions, getProjectWorkTypes, getProperty, searchJql, setProperty, type IssueJson,
 } from '../backend/jira';
 import { deleteRecord, loadRecord, saveRecord } from '../backend/records';
 import { assess, loadAllGroups, loadGroupMembers, loadGroupRecord, scoreAndSave, type LoadedMember } from '../backend/groups';
@@ -108,7 +108,7 @@ async function loadPanel(ctx: Ctx, fresh: LoadedMember[] = []): Promise<PanelLoa
   const type = issue.fields.issuetype;
   if (!project || !type) throw new Error('Work item has no project or work type');
   const [settings, permsJson] = await Promise.all([
-    loadSpaceSettings(project.id), getProjectPermissions(project.key, PANEL_PERMISSIONS),
+    loadSpaceSettings(project.id), getIssuePermissions(issueKey, PANEL_PERMISSIONS),
   ]);
   const perms = parsePermissions(permsJson, PANEL_PERMISSIONS);
   const mode: PanelMode = project.projectTypeKey !== 'service_desk'
@@ -500,7 +500,7 @@ export interface ProjectPageData {
   assessments: { month: string; text: string }[];
   demo?: { projectKey: string; count: number; loadedAt: string };
   canManageDemo: boolean;
-  /** EDIT_ISSUES in this space: may confirm groups and run "Check groups now". */
+  /** May edit the work items (issue-level): may run "Check groups now"; each group card checks its own members. */
   canDecide: boolean;
   /** Latest audit entries for this space and site-wide settings; only for space and Jira admins. */
   audit?: { at: string; atLabel: string; by: string; action: string; issueKey?: string; detail: string }[];
@@ -531,6 +531,20 @@ const projectIdFrom = (ctx: Ctx): string => {
   return id;
 };
 
+/** True when the person may edit every one of these work items (issue-level, see getIssuePermissions). */
+async function canEditAll(keys: string[]): Promise<boolean> {
+  if (!keys.length) return false;
+  const answers = await Promise.all(keys.map((k) =>
+    getIssuePermissions(k, ['EDIT_ISSUES']).then((j) => parsePermissions(j, ['EDIT_ISSUES']).EDIT_ISSUES === true).catch(() => false)));
+  return answers.every(Boolean);
+}
+
+/** A sample work item in the space, to check edit rights when there are no groups yet. */
+async function sampleIssueKey(projectId: string): Promise<string | undefined> {
+  const r = await searchJql(`project = ${projectId} ORDER BY created DESC`, ['summary'], { limit: 1 }).catch(() => []);
+  return r[0]?.key;
+}
+
 async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
   const project = await getProject(projectIdFrom(ctx));
   const [{ profile, saved }, settings, types, links, fields, projPerms, globalPerms, heartbeat, holidays] = await Promise.all([
@@ -538,7 +552,7 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
     getProjectPermissions(project.key, ['ADMINISTER_PROJECTS', 'EDIT_ISSUES']), getGlobalPermissions(['ADMINISTER']),
     kvs.get(HEARTBEAT_KEY) as Promise<Heartbeat | undefined>, loadHolidays(),
   ]);
-  const canDecide = parsePermissions(projPerms, ['EDIT_ISSUES']).EDIT_ISSUES === true;
+  const spaceEdit = parsePermissions(projPerms, ['EDIT_ISSUES']).EDIT_ISSUES === true;
   const link = findProblemLinkType(links);
   const canEditSpace = parsePermissions(projPerms, ['ADMINISTER_PROJECTS']).ADMINISTER_PROJECTS === true;
   const isJsm = project.projectTypeKey === 'service_desk';
@@ -553,13 +567,18 @@ async function loadProjectPage(ctx: Ctx): Promise<ProjectPageData> {
     kvs.get(KVS.demoCreated) as Promise<DemoCreated | undefined>,
     canSeeAudit ? loadAudit(project.key, profile.timeZone).catch(() => undefined) : Promise.resolve(undefined),
   ]);
+  const editable: boolean[] = [];
   const groups = await Promise.all([...groupMap.entries()].map(async ([rc, members]) => {
     const occurred = Object.fromEntries(members.map((m) => [m.key, m.stored?.occurredAt ?? m.stored?.detectedAt]));
     const result = assess(rc, members, profile, now);
-    const record = await loadGroupRecord(rc);
-    const decision = decisionView(record ?? {}, groupKind(result.status), profile, holidays, now, canDecide && recurringRuleApplies(profile));
+    const [record, mayDecide] = await Promise.all([loadGroupRecord(rc), spaceEdit ? canEditAll(members.map((m) => m.key)) : Promise.resolve(false)]);
+    editable.push(mayDecide);
+    const decision = decisionView(record ?? {}, groupKind(result.status), profile, holidays, now, mayDecide && recurringRuleApplies(profile));
     return groupView(result, members.map((m) => ({ key: m.key, summary: m.summary })), occurred, profile.timeZone, record, decision);
   }));
+  // Page-level (the read-only notice and "Check groups now"): may edit the members of some group, or, with no groups, a work item here.
+  const sample = spaceEdit && !editable.length ? await sampleIssueKey(project.id) : undefined;
+  const canDecide = spaceEdit && (editable.length ? editable.some(Boolean) : sample !== undefined && await canEditAll([sample]));
   const order = ['meets_8_2', 'insufficient', 'not_major', 'not_recurring', 'not_applicable'];
   groups.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.rootCause.localeCompare(b.rootCause));
   const assessments = assessmentPage.results
@@ -659,10 +678,13 @@ resolver.define('checkGroups', ({ context }) => guard<ProjectPageData>(async () 
   const project = await getProject(projectIdFrom(ctx));
   if (project.projectTypeKey !== 'service_desk') return { ok: false, error: NOT_INCIDENT };
   const perms = parsePermissions(await getProjectPermissions(project.key, ['EDIT_ISSUES']), ['EDIT_ISSUES']);
-  if (!perms.EDIT_ISSUES) return { ok: false, error: 'You need permission to edit work items in this space to check the groups now. The scheduled check runs once a day.' };
+  const noEdit = 'You need permission to edit work items in this space to check the groups now. The scheduled check runs once a day.';
+  if (!perms.EDIT_ISSUES) return { ok: false, error: noEdit };
   const { profile } = await loadProfile();
   const now = nowISO();
   const groups = await loadAllGroups(`project = ${project.id}`, 'user');
+  const probe = groups.size ? [...groups.values()][0].map((m) => m.key) : [await sampleIssueKey(project.id)].filter((k): k is string => !!k);
+  if (!(await canEditAll(probe))) return { ok: false, error: noEdit };
   const scored: { record: GroupRecord; newly: boolean }[] = [];
   for (const [rc, members] of groups) {
     const r = await scoreAndSave(rc, members, profile, now, 'person');
@@ -692,12 +714,14 @@ function groupAction(name: string,
     if (!ISSUE_KEY.test(rc)) return { ok: false, error: 'Unknown group.' };
     if (!ctx.accountId) return { ok: false, error: 'Cairn could not tell who you are. Reload the page.' };
     const project = await getProject(projectIdFrom(ctx));
+    const noEdit = 'You need permission to edit work items in this space to decide for a group.';
     const perms = parsePermissions(await getProjectPermissions(project.key, ['EDIT_ISSUES']), ['EDIT_ISSUES']);
-    if (!perms.EDIT_ISSUES) return { ok: false, error: 'You need permission to edit work items in this space to decide for a group.' };
+    if (!perms.EDIT_ISSUES) return { ok: false, error: noEdit };
     const { profile } = await loadProfile();
     if (!recurringRuleApplies(profile)) return { ok: false, error: NOT_APPLICABLE_TEXT };
     const members = await loadGroupMembers(rc);
     if (!members.some((m) => m.projectKey === project.key)) return { ok: false, error: `The group under ${rc} has no incidents in this space.` };
+    if (!(await canEditAll(members.map((m) => m.key)))) return { ok: false, error: noEdit };
     const now = nowISO();
     const result = assess(rc, members, profile, now);
     const previous = await loadGroupRecord(rc);

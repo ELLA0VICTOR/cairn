@@ -212,7 +212,7 @@ Fields from 6.1 with one line of help each, citing the article that makes the fi
 ### 8.2 Empty and edge states (each one designed, not left blank)
 - Panel on a non-JSM or non-incident work item: "Cairn works on incidents in Jira Service Management spaces." No form.
 - Incident with no classification yet: short explainer and "Classify this incident" button. If the user is an admin and no data exists anywhere: "Load demo scenario".
-- No permission: check `GET /rest/api/3/mypermissions?permissions=EDIT_ISSUES,CREATE_ISSUES,LINK_ISSUES&projectKey=...`. Without EDIT_ISSUES the form is read-only; without CREATE_ISSUES or LINK_ISSUES the Problem button is disabled with the reason shown.
+- No permission: check `GET /rest/api/3/mypermissions?permissions=EDIT_ISSUES,CREATE_ISSUES,LINK_ISSUES&issueKey=...` (issue level). Without EDIT_ISSUES the form is read-only; without CREATE_ISSUES or LINK_ISSUES the Problem button is disabled with the reason shown. A group decision needs EDIT_ISSUES on every incident in the group. The space-level answer (`projectKey=`) is not enough on its own: Jira Service Management schemes grant Edit to "Service Desk Customer - Portal Access", so a person who is only a portal customer gets "yes" for the space but "no" for the work items (found in the Phase 5 view-only check).
 - Profile not saved: banner on project page and panel.
 - Art 8(2) not applicable (micro / 16(1)): banner, group screens show the reason instead of verdicts.
 - Rovo not available on the site: agent features hidden, nothing else changes **[VERIFY how to detect]**.

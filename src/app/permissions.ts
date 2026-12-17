@@ -1,4 +1,4 @@
-// SPEC 8.2: GET /rest/api/3/mypermissions?permissions=...&projectKey=...
+// SPEC 8.2: GET /rest/api/3/mypermissions?permissions=...&issueKey=... (issue level; the space level is not enough on JSM)
 
 export const PANEL_PERMISSIONS = ['EDIT_ISSUES', 'CREATE_ISSUES', 'LINK_ISSUES', 'ADMINISTER_PROJECTS'] as const;
 export type PanelPermission = (typeof PANEL_PERMISSIONS)[number] | 'ADMINISTER';
