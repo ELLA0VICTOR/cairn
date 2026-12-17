@@ -8,7 +8,7 @@ export const READING_TEXT: Record<string, string> = {
   'R-04': 'Our reading: numbers are added up across the incidents; yes/no answers count if true for any incident.',
   'R-05': "Our reading: an incident's date is when it occurred, or when it was detected if that is unknown.",
   'R-06': 'Our reading: an incident with missing data stays in the group until it is shown to be major on its own.',
-  'R-07': 'Our reading: for a group, awareness starts when the group was first found to meet Art. 8(2).',
+  'R-07': 'Our reading: for a group, awareness starts when the group was first found to meet the recurring-incident rule (DORA Art. 8(2) or NIS2 Art. 4).',
   'R-08': "Our reading: one month means the same day next month, or the month's last day if shorter.",
   'R-09': 'Our reading: weekends and holidays are judged in your time zone, using your holiday list.',
   'R-10': 'Our reading: an ongoing incident is measured up to now, and shown as an estimate.',

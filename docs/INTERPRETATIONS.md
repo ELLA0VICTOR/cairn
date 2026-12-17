@@ -53,7 +53,7 @@ Each entry gives the words of the law, what Cairn does, why, and the one line th
 - **Law:** 2025/301 Art. 5(1)(a), 5(2): times run from when the firm "has become aware of the ICT-related incident" and from classification.
 - **Cairn:** for a recurring group, awareness is the first moment Cairn's scheduled check, or a person, found the group meeting Art. 8(2). Because the check is monthly, classification usually comes more than 24 hours later, so Art. 5(2) applies: the initial notification is due 4 hours after classification.
 - **Why:** the recurring incident as one major incident only exists once the pattern is recognised. Before that, the firm is aware of the separate incidents, not of the recurring one.
-- **App:** "Our reading: for a group, awareness starts when the group was first found to meet Art. 8(2)."
+- **App:** "Our reading: for a group, awareness starts when the group was first found to meet the recurring-incident rule (DORA Art. 8(2) or NIS2 Art. 4)."
 
 ## R-08: "One month" for the final report
 - **Law:** 2025/301 Art. 5(1)(c): "no later than one month after ... the latest updated intermediate report."
