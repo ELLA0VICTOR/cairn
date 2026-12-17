@@ -169,7 +169,7 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
             : `To confirm under the ${d.regime === 'nis2' ? 'NIS2' : 'DORA'} rules, undo these marks first, latest first. Each mark and each undo stays in the audit log.`}</Text>
         </Stack>
       )}
-      {!overrideOpen && (d.canConfirm || d.canOverride || (c && !readOnly)) && (
+      {!overrideOpen && (d.canConfirm || d.canOverride || (c && !readOnly && !d.earlierReports)) && (
         <Stack space="space.075">
           <Inline space="space.100" alignBlock="center">
             {d.canConfirm && (
@@ -185,7 +185,7 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
                 Confirm "{VERDICT_NAMES[d.overrideTo]}" instead
               </Button>
             )}
-            {c && !readOnly && (
+            {c && !readOnly && !d.earlierReports && (
               <LoadingButton appearance="subtle" isLoading={busy === k('withdraw')}
                 onClick={() => act(k('withdraw'), actions.withdraw, payload, 'Confirmation withdrawn.')}>
                 Withdraw confirmation
