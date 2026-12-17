@@ -315,7 +315,7 @@ const GroupsSection = ({ data, busy, run }: { data: ProjectPageData; busy: strin
     <Stack space="space.300">
       <Stack space="space.100">
         <Heading size="small">Recurring incidents</Heading>
-        <Text>Incidents a person linked under one Problem, checked together against {nis2 ? 'NIS2 Art. 4' : 'DORA Art. 8(2)'}
+        <Text>Incidents a person linked under one Problem, checked together against {nis2 ? 'NIS2 Art. 4' : 'DORA Art. 8(2)'}{' '}
           ({nis2 ? 'Implementing Regulation 2024/2690' : 'Delegated Regulation 2024/1772'}). Cairn checks every group daily. A person confirms any classification.</Text>
       </Stack>
       {!applies && <SectionMessage appearance="information"><Text>{NOT_APPLICABLE_TEXT}</Text></SectionMessage>}
