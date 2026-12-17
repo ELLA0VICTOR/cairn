@@ -1,6 +1,6 @@
-# Cairn demo video script (target 4:20, hard limit 5:00)
+# Cairn demo video script (final cut 3:20, hard limit 5:00)
 
-Recorded on the clean site with the demo loaded, profile DORA, then NIS2. Voice: ElevenLabs "Todd - Clear, Engaging and Educational", eleven_v4, one file per scene. Every claim is something Cairn does on screen or a number we measured (532 tests, 170/170 law lines).
+Recorded in the browser on the clean site with the demo loaded, profile DORA, then NIS2. Scene 6 (Rovo) was recorded on the development site, because Rovo is not enabled on the clean site. Scene 8 uses title cards made from the real rules file, the real `npm test` and `npm run check:legal` output, and a crop of the app's "Our reading" notes. Voice: ElevenLabs "Todd - Clear, Engaging and Educational", eleven_v4, one file per scene. Every claim is something Cairn does on screen or a number we measured (532 tests, 170/170 law lines).
 
 | # | Scene | Screen | Narration |
 |---|---|---|---|
@@ -14,4 +14,4 @@ Recorded on the clean site with the demo loaded, profile DORA, then NIS2. Voice:
 | 8 | Why it is built this way | Title cards: rules file with a quoted sentence, "170 / 170 lines match the Official Journal", "532 tests", "Our reading" notes | Why trust it? Every threshold and deadline sits next to the exact sentence of the law. A script checks all 170 quoted lines against the Official Journal, and all 170 match. 532 automated tests cover the rules, every boundary included. Where the law leaves a choice, Cairn labels it as its own reading. And no data leaves Atlassian. |
 | 9 | Close | Cairn logo card: "Cairn. Built on Atlassian Forge for Codegeist 2026." | Cairn. Find the incidents that keep coming back... before the deadline does. |
 
-Captions (short, on screen): "Likely repeats", "One-click Problem", "DORA Art. 8(2)", "How Cairn adds these up", "A person confirms", "Art. 5(2): 4 hours", "Cairn never sends to regulators", "NIS2 Art. 4", "170/170 law lines verified", "532 tests".
+Captions (short, on screen, in order): "One incident at a time: nobody adds them up", "Likely repeats", "One click: linked under one Problem", "Outside the 6-month window: not counted", "DORA Art. 8(2): one major incident", "How Cairn adds these up", "A person confirms", "Art. 5(2): initial notification in 4 hours", "Weekend: moves to noon, next working day (Art. 5(4))", "Cairn never sends anything to regulators", "Rovo agent: it explains, it never decides", "NIS2 Art. 4: direct loss over the entity limit", "Early warning 24 h · notification 72 h (Art. 23(4))". Scene 8 shows "170 DORA and NIS2 lines: 170 match the Official Journal exactly, 0 differ" and "532 passed" on its cards.
