@@ -5,7 +5,7 @@ Paste each section into the matching Devpost field. Replace `[INSTALL LINK]` wit
 ---
 
 ## Tagline
-Finds the incidents that keep coming back, links them under one Problem in a click, and checks DORA and NIS2 recurring-incident rules in Jira Service Management.
+Cairn finds the incidents that keep coming back, links them under one Problem in a click, and checks DORA and NIS2 recurring-incident rules in Jira Service Management.
 
 ## Inspiration
 Incident tools look at one incident at a time. EU law does not. Under DORA (Delegated Regulation 2024/1772 Art. 8(2)), incidents with the same apparent root cause that occur at least twice within 6 months, and that together meet the major-incident criteria, count as one major incident. NIS2 has the same idea for digital providers (Implementing Regulation 2024/2690 Art. 4). Three small outages can each look harmless and still add up to a reportable incident with a deadline. Spotting that pattern by hand, every month, across a busy service desk is easy to miss.
@@ -21,7 +21,7 @@ Cairn is a Forge app for Jira Service Management.
 - **Rovo agent "Cairn analyst".** Finds likely repeats, explains a verdict in plain words, and drafts an initial notification for a person to edit. It quotes the rules engine and never decides.
 
 ## How we built it
-- Forge: a Jira issue panel, a project page, an entity property index for JQL, a daily scheduled trigger, and a Rovo agent with three actions. UI Kit throughout.
+- Forge: a Jira issue panel, a read-only issue sidebar section for people who can only view, a project page, an entity property index for JQL, a daily scheduled trigger, and a Rovo agent with three actions. UI Kit throughout. Edit rights are checked on the work items themselves, so view-only users see everything and change nothing.
 - A pure TypeScript rules engine (no Forge imports, no I/O, `now` passed in). Every threshold and deadline lives in two files, each next to the exact sentence of the law it comes from.
 - The law text is quoted in the repository and checked by a script against the Official Journal text from the EU Publications Office: 170 of 170 lines match.
 - 537 automated tests, many named after the article they check, with every boundary tested: "higher than", "exceeds" and "more than" are strict.
