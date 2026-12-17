@@ -32,6 +32,7 @@ Cairn is a Forge app for Jira Service Management.
 - Turning legal text into code without inventing rules: we kept every number next to its source sentence and labelled every interpretation.
 - Recurring groups need dates that Jira cannot backdate, so the demo stores its incident dates in Cairn's own data.
 - DORA and NIS2 overlap, but for financial entities DORA applies instead of NIS2 (Directive recital 28), so the entity profile picks one, and a confirmation records which rules it was made under.
+- Permissions on Jira Service Management: asking "can this person edit work items in this space?" says yes for portal customers, because the space's scheme grants them Edit. Testing with a real view-only user showed it, so Cairn now checks edit rights on each work item, and a group decision needs them on every incident in the group.
 
 ## Accomplishments that we're proud of
 - The full DORA and NIS2 recurring-incident rules, with the sums visible to the person who decides.
