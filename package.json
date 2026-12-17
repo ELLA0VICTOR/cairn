@@ -1,9 +1,9 @@
 {
   "name": "cairn",
   "version": "0.0.1",
-  "description": "Cairn: DORA recurring-incident checks for Jira Service Management (Forge app)",
+  "description": "Cairn: repeat-incident detection with DORA Art. 8(2) and NIS2 Art. 4 checks for Jira Service Management (Forge app)",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

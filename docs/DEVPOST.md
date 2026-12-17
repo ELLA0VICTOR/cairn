@@ -24,7 +24,7 @@ Cairn is a Forge app for Jira Service Management.
 - Forge: a Jira issue panel, a project page, an entity property index for JQL, a daily scheduled trigger, and a Rovo agent with three actions. UI Kit throughout.
 - A pure TypeScript rules engine (no Forge imports, no I/O, `now` passed in). Every threshold and deadline lives in two files, each next to the exact sentence of the law it comes from.
 - The law text is quoted in the repository and checked by a script against the Official Journal text from the EU Publications Office: 170 of 170 lines match.
-- 532 automated tests, many named after the article they check, with every boundary tested: "higher than", "exceeds" and "more than" are strict.
+- 537 automated tests, many named after the article they check, with every boundary tested: "higher than", "exceeds" and "more than" are strict.
 - Where the law leaves a choice open, Cairn makes one, labels it "Our reading R-xx" on screen, and explains it in docs/INTERPRETATIONS.md (20 readings).
 - No outside calls and no egress permissions. Inputs live in a Jira entity property; groups, settings and the audit log in Forge storage. Account IDs are reported to Atlassian's personal data reporting API so closed accounts are erased.
 
