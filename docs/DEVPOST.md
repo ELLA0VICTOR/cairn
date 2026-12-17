@@ -1,6 +1,6 @@
 # Devpost submission text
 
-Paste each section into the matching Devpost field. Replace `[INSTALL LINK]` with the link from the developer console (Cairn → Distribution) and `[VIDEO LINK]` with the public YouTube URL.
+Paste each section into the matching Devpost field. Replace `[INSTALL LINK]` with the link from the developer console (Cairn → Distribution) The video is at https://youtu.be/_U3yaK9pMNg.
 
 ---
 
@@ -47,7 +47,7 @@ Report templates for the regulators' notification forms, prefilled from Cairn's 
 ## Try it
 1. Install: [INSTALL LINK]
 2. Judge guide (about 6 minutes, demo data included): https://github.com/ELLA0VICTOR/cairn/blob/main/docs/JUDGE-GUIDE.md
-3. Video: [VIDEO LINK]
+3. Video: https://youtu.be/_U3yaK9pMNg
 
 Cairn covers DORA (Regulation 2022/2554 with Delegated Regulations 2024/1772 and 2025/301) and NIS2 for digital infrastructure and digital providers (Implementing Regulation 2024/2690 with Directive 2022/2555 Art. 23(4)). Its output is not legal advice: Cairn suggests, a person decides.
 

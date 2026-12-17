@@ -37,6 +37,10 @@
   <a href="#license">License</a>
 </p>
 
+<p align="center">
+  <a href="https://youtu.be/_U3yaK9pMNg"><strong>▶ Watch the demo video (3:21)</strong></a>
+</p>
+
 Built on Atlassian Forge for **Codegeist 2026**. Repository: [github.com/ELLA0VICTOR/cairn](https://github.com/ELLA0VICTOR/cairn)
 
 ---
