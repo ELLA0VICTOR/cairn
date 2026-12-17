@@ -90,6 +90,14 @@ type DecisionCore = Omit<DecisionView, 'readings' | 'cairnKind' | 'canEdit'>;
 export const ConfirmedLine = ({ d, subject }: { d: DecisionCore; subject: string }) => {
   const c = d.confirmation;
   if (!c) return null;
+  if (c.otherRegime) {
+    const then = textFor(c.otherRegime);
+    return (
+      <Text>{subject} was confirmed as "{then.verdicts[c.verdict]}" under the {c.otherRegime === 'nis2' ? 'NIS2' : 'DORA'} rules
+        on {c.atLabel}. The entity profile now uses {d.regime === 'nis2' ? 'NIS2' : 'DORA'}, so that confirmation no longer
+        counts and no deadline runs from it.</Text>
+    );
+  }
   const VERDICT_NAMES = namesFor(d);
   return c.against ? (
     <Stack space="space.050">
@@ -135,7 +143,8 @@ export const DecisionBlock = ({ d, cairnKind, zone, readOnly, busy, act, actions
           <ConfirmedLine d={d} subject={subject} />
           {!c.matchesCurrent && (
             <SectionMessage appearance="warning">
-              <Text>The facts changed after this was confirmed. Cairn now reads it as "{VERDICT_NAMES[cairnKind]}". Confirm again if you agree.</Text>
+              <Text>{c.otherRegime ? 'The rules changed after this was confirmed.' : 'The facts changed after this was confirmed.'} Cairn now
+                reads it as "{VERDICT_NAMES[cairnKind]}". Confirm again if you agree.</Text>
             </SectionMessage>
           )}
         </Stack>

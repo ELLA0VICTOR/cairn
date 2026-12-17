@@ -185,7 +185,7 @@ Code: `src/rules/nis2.ts` (constants, each quoting LEGAL-TEXT.md), `src/rules/ni
 - Arts 5 to 14: every point, strict comparisons; "X % or N users, whichever is smaller" = min(X% of users in the Union, N); above N always met; otherwise needs users in the Union. Durations are entered by a person in minutes (READING R-20).
 - Art 4: same grouping as 7.3 (>= 2 within 6 months, same rootCause, members significant on their own excluded), collectively meeting 3(1)(a) by summed direct loss. No microenterprise exclusion.
 - Clocks (Directive Art 23(4)): early warning confirmation + 24 h; incident notification confirmation + 72 h (24 h when trust services are among the types, second subparagraph); final report one month after the notification was marked as sent; intermediate report only on request and progress report shown as notes. No weekend or holiday shift. Clocks run from the person's confirmation (READING R-17).
-- The demo scenario stays DORA; under NIS2 the demo controls say so.
+- Demo: the same 7 incidents carry NIS2 inputs (a cloud provider, EUR 2 000 000 turnover: limit EUR 100 000). Under NIS2 the TLS group meets Art. 4 (EUR 121 000), group B does not (EUR 17 000), incident C is significant on its own (Art. 3(1)(e)). "Fill in the demo's NIS2 values" on the profile sets that profile; a person still saves it. A confirmation records the rules it was made under; after a switch it no longer counts.
 
 ### 7.6 Tests and fixtures (must all pass before Phase 2)
 File `src/rules/__tests__/`. Each test name cites the article.

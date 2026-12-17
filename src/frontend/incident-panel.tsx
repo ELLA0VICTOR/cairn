@@ -453,7 +453,7 @@ const App = () => {
               <Text>New to Cairn? As a space admin you can load the demo scenario: 7 incidents and 2 Problems in this
                 space, labelled cairn-demo, including a group of three that together meet DORA Art. 8(2). "Remove demo
                 data" on the Cairn page of this space deletes exactly those work items.
-                {nis2 ? ' The demo scenario is written for DORA: switch the entity profile to DORA to see it as intended.' : ''}</Text>
+                {nis2 ? ' The demo also has NIS2 inputs for a cloud computing service provider with EUR 2 000 000 turnover.' : ''}</Text>
               <Inline>
                 <LoadingButton isLoading={busy === 'demo'} onClick={() => void loadDemo()}>Load demo scenario</LoadingButton>
               </Inline>

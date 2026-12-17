@@ -98,3 +98,35 @@ describe('SPEC 12 demo scenario', () => {
     expect(inBerlin(c.initial.due)).toBe('2026-12-16 15:00 Wed');
   });
 });
+
+describe('SPEC 7.5 NIS2 demo: the same incidents for a cloud provider with EUR 2 000 000 turnover', () => {
+  // Imported here so the DORA tests above stay as they were.
+  const nis2Profile = async () => {
+    const { DEMO_NIS2_PROFILE } = await import('../../demo/scenario');
+    return profile(DEMO_NIS2_PROFILE);
+  };
+  it('2024/2690 Art. 3: each TLS incident alone is not significant, and nothing is unknown', async () => {
+    const { classifyNis2 } = await import('../nis2Engine');
+    const p = await nis2Profile();
+    for (const m of members('A')) {
+      const v = classifyNis2(m.classification, p, NOW);
+      expect(v.verdict, m.key).toBe('not_major');
+      expect(v.thresholds.every((t) => t.result === 'not_met'), m.key).toBe(true);
+    }
+  });
+  it('2024/2690 Art. 4: together the three TLS incidents exceed EUR 100 000 (5 % of turnover), one significant incident', async () => {
+    const { assessNis2Group } = await import('../nis2Engine');
+    const r = assessNis2Group(DEMO_ROOT_A, members('A'), await nis2Profile(), NOW);
+    expect(r.status).toBe('meets_8_2');
+    expect(r.collective?.thresholds[0].conditions.map((c) => c.detail).join(' ')).toContain('121 000');
+  });
+  it('2024/2690 Art. 4(c): Group B together EUR 17 000, not met', async () => {
+    const { assessNis2Group } = await import('../nis2Engine');
+    expect(assessNis2Group(DEMO_ROOT_B, members('B'), await nis2Profile(), NOW).status).toBe('not_major');
+  });
+  it('2024/2690 Art. 3(1)(e): incident C is significant on its own', async () => {
+    const { classifyNis2 } = await import('../nis2Engine');
+    const c = DEMO_INCIDENTS.find((d) => d.id === 'C')!;
+    expect(classifyNis2(c.classification, await nis2Profile(), NOW).verdict).toBe('major');
+  });
+});

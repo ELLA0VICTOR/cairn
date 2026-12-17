@@ -32,7 +32,7 @@ export interface GroupRecord extends Decision {
 
 const DECISION_FIELDS = [
   'verdict', 'cairnVerdict', 'overrideReason', 'classifiedAt', 'classifiedBy', 'initialSubmittedAt', 'intermediateSubmittedAt',
-  'finalSubmittedAt', 'initialMarkedAt', 'intermediateMarkedAt', 'finalMarkedAt',
+  'finalSubmittedAt', 'initialMarkedAt', 'intermediateMarkedAt', 'finalMarkedAt', 'regime',
 ] as const satisfies readonly (keyof Decision)[];
 
 /** Cairn's verdict for the group as one incident, or undefined when there is nothing to confirm. */
@@ -57,7 +57,7 @@ export function confirmGroup(
   }
   const chosen = override?.verdict ?? expected;
   const withAware: GroupRecord = chosen === 'major' && !record.awareAt ? { ...record, awareAt: now, awareBy: 'person' } : record;
-  return confirmVerdict(withAware, { verdict: kind }, expected, accountId, now, override);
+  return confirmVerdict(withAware, { verdict: kind, regime }, expected, accountId, now, override);
 }
 
 export const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;

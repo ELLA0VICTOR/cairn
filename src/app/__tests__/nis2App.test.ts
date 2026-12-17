@@ -97,7 +97,7 @@ describe('NIS2 panel view', () => {
     expect(v.canConfirm).toBe(true);
   });
   it('confirmed: early warning 24 h and notification 72 h from confirmation (Art. 23(4)(a), (b))', () => {
-    const v = buildPanelView(inputs({ stored: { ...significant, verdict: 'major', classifiedAt: NOW, classifiedBy: 'acc-1' } }));
+    const v = buildPanelView(inputs({ stored: { ...significant, verdict: 'major', classifiedAt: NOW, classifiedBy: 'acc-1', regime: 'nis2' } }));
     expect(v.clocks?.map((c) => [c.title, c.basis, c.dueLabel])).toEqual([
       ['Early warning', 'Art. 23(4)(a)', 'Thu 17 Dec 2026, 10:00'],
       ['Incident notification', 'Art. 23(4)(b)', 'Sat 19 Dec 2026, 10:00'],
@@ -127,5 +127,27 @@ describe('NIS2 groups and Rovo', () => {
     expect(out.law).toBe('Implementing Regulation 2024/2690, Arts. 3 to 14');
     expect(out.verdict).toBe('Significant incident');
     expect(out).not.toHaveProperty('criticalServicesAffected');
+  });
+});
+
+describe('switching between DORA and NIS2', () => {
+  it('a DORA confirmation does not count under NIS2: no clocks, confirm again', () => {
+    const stored: StoredClassification = { ...significant, verdict: 'major', cairnVerdict: 'major', classifiedAt: NOW, classifiedBy: 'acc-1' };
+    const v = buildPanelView(inputs({ stored }));
+    expect(v.confirmation?.otherRegime).toBe('dora');
+    expect(v.confirmation?.matchesCurrent).toBe(false);
+    expect(v.clocks).toBeUndefined();
+    expect(v.canConfirm).toBe(true);
+  });
+  it('confirming under NIS2 records the rules and needs no awareness time (READING R-17)', async () => {
+    const { confirmVerdict } = await import('../incidentActions');
+    const r = confirmVerdict(significant, { verdict: 'major', regime: 'nis2' }, 'major', 'acc-1', NOW);
+    expect(r.ok && r.value.regime).toBe('nis2');
+  });
+  it('sent marks made under DORA block a confirmation under NIS2 until they are undone', async () => {
+    const { confirmVerdict } = await import('../incidentActions');
+    const stored: StoredClassification = { ...significant, verdict: 'major', classifiedAt: NOW, initialSubmittedAt: NOW };
+    const r = confirmVerdict(stored, { verdict: 'major', regime: 'nis2' }, 'major', 'acc-1', NOW);
+    expect(r.ok).toBe(false);
   });
 });

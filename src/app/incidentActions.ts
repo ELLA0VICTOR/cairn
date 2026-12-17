@@ -1,7 +1,7 @@
 // What a person can do to one incident's stored record: confirm the verdict, withdraw it, and
 // record when each report was sent. Pure: the caller passes `now` and the account id.
 // Cairn suggests, a person decides: nothing here runs unless a person pressed the button.
-import type { ISO, VerdictKind } from '../rules';
+import type { ISO, Regime, VerdictKind } from '../rules';
 import type { StoredClassification } from './model';
 
 /**
@@ -21,6 +21,8 @@ export interface Decision {
   initialMarkedAt?: ISO;
   intermediateMarkedAt?: ISO[];
   finalMarkedAt?: ISO;
+  /** The rules the confirmation was made under; missing = DORA. A confirmation under other rules no longer counts. */
+  regime?: Regime;
 }
 
 export type ActionResult<T extends Decision = StoredClassification> =
@@ -48,7 +50,7 @@ const withoutUndefined = <T extends Decision>(s: T): T =>
  * confirmed verdict. Confirming the same verdict again keeps the original time, so no clock restarts.
  */
 export function confirmVerdict<T extends Decision = StoredClassification>(
-  stored: T | undefined, current: { verdict: VerdictKind }, expected: VerdictKind, accountId: string, now: ISO,
+  stored: T | undefined, current: { verdict: VerdictKind; regime?: Regime }, expected: VerdictKind, accountId: string, now: ISO,
   override?: Override,
 ): ActionResult<T> {
   if (!stored) return { ok: false, error: 'Save the incident inputs first.' };
@@ -65,12 +67,18 @@ export function confirmVerdict<T extends Decision = StoredClassification>(
   if (against && !reason) return { ok: false, error: "Write why you disagree with Cairn's reading. The reason is required." };
   if (reason.length > MAX_REASON_LENGTH) return { ok: false, error: `Keep the reason under ${MAX_REASON_LENGTH} characters.` };
 
-  const same = stored.verdict === chosen && !!stored.classifiedAt;
+  const nis2 = current.regime === 'nis2';
+  const sameRules = (stored.regime ?? 'dora') === (current.regime ?? 'dora');
+  if (!sameRules && hasSubmissions(stored)) {
+    return { ok: false, error: 'Reports are marked as sent under the other rules. Undo those marks before confirming under these rules.' };
+  }
+  const same = sameRules && stored.verdict === chosen && !!stored.classifiedAt;
   const storedCairn = stored.cairnVerdict ?? stored.verdict;
   if (same && storedCairn === current.verdict && (stored.overrideReason ?? '') === (against ? reason : '')) {
     return { ok: true, value: stored, changed: false };
   }
-  if (chosen === 'major' && !stored.awareAt) {
+  // NIS2 deadlines run from the confirmation (READING R-17), so only DORA needs the awareness time here.
+  if (chosen === 'major' && !nis2 && !stored.awareAt) {
     return { ok: false, error: 'Add when you became aware of the incident. The reporting clock needs it (Art. 5(1)(a)).' };
   }
   if (chosen !== 'major' && hasSubmissions(stored)) {
@@ -86,6 +94,7 @@ export function confirmVerdict<T extends Decision = StoredClassification>(
       overrideReason: against ? reason : undefined,
       classifiedAt: same ? stored.classifiedAt : now,
       classifiedBy: accountId,
+      regime: nis2 ? 'nis2' : undefined,
     }),
   };
 }
@@ -93,7 +102,7 @@ export function confirmVerdict<T extends Decision = StoredClassification>(
 export function withdrawConfirmation<T extends Decision = StoredClassification>(stored: T | undefined): ActionResult<T> {
   if (!stored?.verdict) return { ok: false, error: 'There is no confirmed verdict to withdraw.' };
   if (hasSubmissions(stored)) return { ok: false, error: 'Undo the "sent" marks on the reports first.' };
-  const { verdict: _v, classifiedAt: _a, classifiedBy: _b, cairnVerdict: _c, overrideReason: _r, ...rest } = stored;
+  const { verdict: _v, classifiedAt: _a, classifiedBy: _b, cairnVerdict: _c, overrideReason: _r, regime: _g, ...rest } = stored;
   return { ok: true, changed: true, value: rest as T };
 }
 

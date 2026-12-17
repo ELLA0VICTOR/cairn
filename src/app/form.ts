@@ -240,7 +240,7 @@ export function fromFormValues(v: FormValues, zone: string, previous: StoredClas
   if (previous) {
     for (const k of ['rootCause', 'classifiedBy', 'classifiedAt', 'verdict', 'cairnVerdict', 'overrideReason',
       'initialSubmittedAt', 'intermediateSubmittedAt', 'finalSubmittedAt', 'initialMarkedAt', 'intermediateMarkedAt',
-      'finalMarkedAt'] as const) {
+      'finalMarkedAt', 'regime'] as const) {
       if (previous[k] !== undefined) (c as unknown as Record<string, unknown>)[k] = previous[k];
     }
     const kept = (previous.fromJira ?? []).filter((field) =>

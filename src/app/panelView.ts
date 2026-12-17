@@ -66,6 +66,8 @@ export interface ConfirmationView {
   reason?: string;
   /** Cairn's verdict now is the same as when the person confirmed. */
   matchesCurrent: boolean;
+  /** Confirmed under other rules than the profile's now (DORA vs NIS2): it no longer counts. */
+  otherRegime?: Regime;
 }
 
 export interface PanelView {
@@ -256,6 +258,8 @@ export function decisionView(
   if (d.verdict && d.classifiedAt) {
     // Records confirmed before overrides existed have no cairnVerdict: they agreed with Cairn.
     const cairnVerdict = d.cairnVerdict ?? d.verdict;
+    const confirmedUnder: Regime = d.regime ?? 'dora';
+    const otherRegime = confirmedUnder !== regimeOf(profile) ? confirmedUnder : undefined;
     confirmation = {
       verdict: d.verdict,
       by: d.classifiedBy ?? '',
@@ -263,7 +267,8 @@ export function decisionView(
       cairnVerdict,
       against: d.verdict !== cairnVerdict,
       reason: d.overrideReason,
-      matchesCurrent: cairnVerdict === cairnKind,
+      matchesCurrent: !otherRegime && cairnVerdict === cairnKind,
+      otherRegime,
     };
   }
   let canConfirm = false;
@@ -277,7 +282,7 @@ export function decisionView(
   }
   let clocks: ClockView[] | undefined;
   let readings: string[] = [];
-  if (d.verdict === 'major' && d.classifiedAt) {
+  if (d.verdict === 'major' && d.classifiedAt && !confirmation?.otherRegime) {
     const c = clockViews(d, profile, holidays, now, canEdit);
     clocks = c.views;
     readings = c.readings;

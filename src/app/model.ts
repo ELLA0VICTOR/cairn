@@ -1,6 +1,6 @@
 // Shapes Cairn stores, shared by the backend and the UI.
 // Pure: no Forge imports, no I/O, no clock reads (same rule as src/rules/).
-import type { Classification, EntityType, ISO, Profile, VerdictKind } from '../rules';
+import type { Classification, EntityType, ISO, Profile, Regime, VerdictKind } from '../rules';
 
 /** Issue property key (SPEC 5, 6.2). */
 export const PROPERTY_KEY = 'cairn';
@@ -41,6 +41,8 @@ export interface StoredClassification extends Classification {
   initialMarkedAt?: ISO;
   intermediateMarkedAt?: ISO[];
   finalMarkedAt?: ISO;
+  /** The rules the confirmation was made under (missing = DORA). */
+  regime?: Regime;
   updatedAt?: ISO;
   updatedBy?: string;
 }

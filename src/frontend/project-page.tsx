@@ -8,6 +8,7 @@ import { DateTime } from 'luxon';
 import { ENTITY_TYPES, MEMBER_STATES } from '../app/model';
 import type { Nis2ProviderType, Profile } from '../rules/types';
 import { PROVIDER_ARTICLES, PROVIDER_NAMES } from '../rules/nis2';
+import { DEMO_NIS2_PROFILE } from '../demo/scenario';
 import type { ProjectPageData } from '../resolvers';
 import { NOT_APPLICABLE_TEXT } from '../rules/recurring';
 import { GroupDecision } from './decision';
@@ -83,6 +84,15 @@ const ProfileForm = ({ data, onSaved }: { data: ProjectPageData; onSaved: (d: Pr
         <HelperMessage>One or the other: for financial entities DORA applies instead of NIS2 (Directive 2022/2555, recital 28).</HelperMessage>
       </Stack>
 
+      {nis2 && !ro && (
+        <Inline space="space.100" alignBlock="center">
+          <Button spacing="compact" onClick={() => {
+            setP({ ...p, ...DEMO_NIS2_PROFILE });
+            setTurnoverText(String(DEMO_NIS2_PROFILE.nis2AnnualTurnoverEUR));
+          }}>Fill in the demo's NIS2 values</Button>
+          <Text size="small">A cloud computing service provider with EUR 2 000 000 turnover. Then click Save profile.</Text>
+        </Inline>
+      )}
       {nis2 && (
         <Stack space="space.100">
           <Label labelFor="nis2-types">Provider types (Implementing Regulation 2024/2690, Art. 1)</Label>
@@ -384,12 +394,9 @@ const DemoControls = ({ data, busy, run }: { data: ProjectPageData; busy: string
           failures that together meet Art. 8(2), a group of two that does not, one incident that is major on its own,
           and one likely repeat outside the 6-month window. Their dates (Aug to Dec 2026) are stored in Cairn's
           classification, because Jira's created date cannot be backdated.</Text>
-        {data.profile.regime === 'nis2' && (
-          <SectionMessage appearance="warning">
-            <Text>The demo scenario is written for DORA. Your profile is set to NIS2, so the demo incidents will show as not enough
-              data. Switch the profile to DORA to see the demo as intended.</Text>
-          </SectionMessage>
-        )}
+        <Text size="small">The same incidents carry NIS2 inputs too. Set the entity profile to NIS2 with "Fill in the demo's NIS2
+          values" (a cloud computing service provider, EUR 2 000 000 turnover) to see them checked against Implementing
+          Regulation 2024/2690: the TLS group then meets NIS2 Art. 4.</Text>
         <Inline>
           <LoadingButton appearance="primary" isLoading={busy === 'loadDemo'}
             onClick={() => run('loadDemo', 'loadDemo', 'Demo scenario loaded. Open the groups above, or any demo incident.')}>
