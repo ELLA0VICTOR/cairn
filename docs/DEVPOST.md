@@ -1,6 +1,6 @@
 # Devpost submission text
 
-Paste each section into the matching Devpost field. Replace `[INSTALL LINK]` with the link from the developer console (Cairn → Distribution) The video is at https://youtu.be/_U3yaK9pMNg.
+Paste each section into the matching Devpost field. Replace `[INSTALL LINK]` with the link from the developer console (Cairn → Distribution). The video is at https://youtu.be/_U3yaK9pMNg.
 
 ---
 
